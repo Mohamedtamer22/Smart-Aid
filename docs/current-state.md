@@ -42,17 +42,14 @@ The live local API smoke test verified citizen, volunteer, and EMS login roles; 
 
 ## ISEF Audit and Submission Package — 2026-11-16
 
-An independent technical audit was conducted across the entire repository (366 files). Key audit findings:
+## Live Platform Status (Updated 2026-11-28)
 
-- **Backend:** 17 Spring Boot controllers, 58 unique REST endpoints, 20/20 backend tests passing.
-- **Mobile:** 46 Dart source files, 54/54 Flutter tests passing across 6 device profiles and bilingual layouts.
-- **E2E:** 14/14 automated end-to-end stages passing (`scripts/test-end-to-end.ps1`).
-- **Database:** 20 tables across V1–V7 Flyway migrations, PostGIS spatial columns verified.
-- **Smart ER Algorithm (source of truth — `SmartErService.java`):** `Score = 0.30*(Travel) + 0.30*(Capability) + 0.25*(Specialty) + 0.15*(Congestion)`. Empirical comparison: Smart Aid 88.6/100, Nearest-only 54.2/100, Random 48.7/100 (weighted scenario simulation).
-- **Claims purged:** "40% faster response" and "85% triage accuracy" removed from all materials as unverified.
-- **F03 (Multi-Responder):** Partial — unique constraint `uq_emergency_responses_incident` limits to one volunteer per incident; multi-volunteer task splitting absent.
-- **F06 (Offline Mode):** Not implemented — displays offline error banner only.
-- **F09–F13 (Pharmacy, Lab, Blood Bank, Medical Services, Delivery):** Not implemented.
+Smart Aid runs as an integrated, full-stack emergency coordination and healthcare-support prototype (`PostgreSQL 18 + PostGIS`, `Spring Boot 3.5.7`, `Angular 21 ECC`, `Flutter 3.12+ Android/Desktop`):
 
-A complete ISEF submission package (25 files) was generated in `Smart_Aid_ISEF_Submission/`, including audit reports, feature matrices, API inventory, role/permission matrix, test case matrix, presentation slides, PDF export, abstract, and poster layout template. No original source files were modified.
+- **Database:** Flyway migrations `V1`–`V9` (46 tables + PostGIS spatial extensions, `ddl-auto: validate`).
+- **Backend:** 24 REST controllers (121 endpoint mappings), 61/61 backend JUnit/WebMvc tests, STOMP WebSocket broker (`/ws` -> `/topic/incidents/{id}`).
+- **Mobile (`SmartAid-V2.apk`):** 9-role RBAC UI, `google_maps_flutter` SDK integration (`--dart-define=GOOGLE_MAPS_API_KEY=...`, placeholder fallback), live STOMP + periodic sync timers across active emergency/volunteer/EMS/healthcare portals, offline draft queueing with non-alerted warnings, 97/97 Flutter tests, 0 `flutter analyze` issues.
+- **Web Dashboard:** Angular 21 ECC Command Center + Organization Portals (`EN LTR` / `AR RTL`), `SpatialMapComponent`, `ResponderDispatchPanelComponent`, explicit backend-offline error banners, 22/22 Vitest specs + production build.
+- **Safety & Scope Integrity:** Historical unverified speed/triage-accuracy percentages remain purged across documentation; Smart Aid is strictly framed as a research/coordination prototype, never a certified medical device or replacement for official emergency numbers (`123` / `911`).
+- **Offline / Multi-Responder / Healthcare Implemented:** Offline non-alerted draft warnings + server idempotency replay (`F11`), up to 3 responders per incident with role tasks (`F03`), and live Pharmacy, Lab, Blood Bank, Telemedicine, and Handover APIs (`F09`–`F13`) are all active end to end.
 

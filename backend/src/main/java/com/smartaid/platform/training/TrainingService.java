@@ -2,18 +2,22 @@ package com.smartaid.platform.training;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class TrainingService {
+    private static final Logger log = LoggerFactory.getLogger(TrainingService.class);
     private final TrainingCourseRepository courses;
     private final TrainingLessonRepository lessons;
     private final TrainingResultRepository results;
@@ -151,16 +155,17 @@ public class TrainingService {
                 certId = (existingId != null) ? existingId : (short) 1;
             }
 
-            // Upsert into volunteer_certifications if user is a volunteer
-            Instant expiresAt = Instant.now().plus(730, ChronoUnit.DAYS); // 2 years validity
+            // Upsert into volunteer_certifications when user has an active volunteer_profiles row.
+            Timestamp expiresAt = Timestamp.from(Instant.now().plus(730, ChronoUnit.DAYS)); // 2 years validity
             jdbc.update("""
                 INSERT INTO volunteer_certifications (volunteer_id, certification_id, verified_at, expires_at)
-                VALUES (?, ?, now(), ?)
+                SELECT ?, ?, now(), ?
+                WHERE EXISTS (SELECT 1 FROM volunteer_profiles WHERE user_id = ?)
                 ON CONFLICT (volunteer_id, certification_id)
                 DO UPDATE SET verified_at = now(), expires_at = EXCLUDED.expires_at
-                """, userId, certId, expiresAt);
-        } catch (Exception ignored) {
-            // User may not have volunteer_profile yet
+                """, userId, certId, expiresAt, userId);
+        } catch (Exception ex) {
+            log.warn("Could not record volunteer certification {} for user {}: {}", certCode, userId, ex.getMessage());
         }
     }
 

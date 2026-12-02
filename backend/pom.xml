@@ -41,7 +41,7 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
-          <release>17</release>
+          <release>${java.version}</release>
         </configuration>
       </plugin>
       <plugin>
@@ -50,7 +50,7 @@
         <configuration>
           <useManifestOnlyJar>false</useManifestOnlyJar>
           <forkCount>1</forkCount>
-          <argLine>-javaagent:"${user.home}/.m2/repository/net/bytebuddy/byte-buddy-agent/1.17.8/byte-buddy-agent-1.17.8.jar" -Djdk.net.URLClassPath.disableClassPathURLCheck=true -XX:+EnableDynamicAgentLoading</argLine>
+          <argLine>-XX:+IgnoreUnrecognizedVMOptions -javaagent:"${user.home}/.m2/repository/net/bytebuddy/byte-buddy-agent/1.17.8/byte-buddy-agent-1.17.8.jar" -Djdk.net.URLClassPath.disableClassPathURLCheck=true -XX:+EnableDynamicAgentLoading</argLine>
         </configuration>
       </plugin>
     </plugins>

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import '../../core/network/api_client.dart';
 
 class DisasterStatus {
@@ -108,73 +109,14 @@ class DisasterRepository {
   DisasterRepository(this._api);
   final ApiClient _api;
 
-  static DisasterStatus _demoStatus = DisasterStatus(
-    active: true,
-    disasterType: 'EARTHQUAKE',
-    disasterLevel: 'LEVEL_2',
-    affectedArea: 'Cairo Central / وسط القاهرة',
-    activatedAt: DateTime.now().subtract(const Duration(hours: 3)),
-    activeIncidentsCount: 4,
-    respondersMobilizedCount: 18,
-  );
-
-  static final List<MassCasualtyIncident> _demoQueue = [
-    MassCasualtyIncident(
-      id: 'MCI-001',
-      emergencyType: 'TRAUMA',
-      status: 'ASSIGNED',
-      priority: 'CRITICAL',
-      triageTag: 'RED',
-      latitude: 30.0444,
-      longitude: 31.2357,
-      notes: 'Severe blunt chest trauma / إصابة صدرية حادة',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 20)),
-      assignedRespondersCount: 2,
-    ),
-    MassCasualtyIncident(
-      id: 'MCI-002',
-      emergencyType: 'FRACTURE',
-      status: 'NEW',
-      priority: 'HIGH',
-      triageTag: 'YELLOW',
-      latitude: 30.0460,
-      longitude: 31.2380,
-      notes: 'Closed femoral fracture / كسر مغلق بالفخذ',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 35)),
-      assignedRespondersCount: 1,
-    ),
-    MassCasualtyIncident(
-      id: 'MCI-003',
-      emergencyType: 'LACERATION',
-      status: 'REPORTED',
-      priority: 'MEDIUM',
-      triageTag: 'GREEN',
-      latitude: 30.0430,
-      longitude: 31.2340,
-      notes: 'Superficial cuts, walking / جروح سطحية',
-      createdAt: DateTime.now().subtract(const Duration(minutes: 45)),
-      assignedRespondersCount: 0,
-    ),
-  ];
-
-  static DisasterOverview get _demoOverview => DisasterOverview(
-    status: _demoStatus,
-    priorityQueue: _demoQueue,
-    redCount: 1,
-    yellowCount: 1,
-    greenCount: 1,
-    blackCount: 0,
-  );
-
   Future<DisasterStatus> getStatus() async {
     try {
       final response = await _api.get<Map<String, dynamic>>(
         '/api/disaster/status',
       );
-      if (response.data == null) return _demoStatus;
       return DisasterStatus.fromJson(response.data!);
-    } catch (_) {
-      return _demoStatus;
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
     }
   }
 
@@ -183,10 +125,9 @@ class DisasterRepository {
       final response = await _api.get<Map<String, dynamic>>(
         '/api/disaster/overview',
       );
-      if (response.data == null) return _demoOverview;
       return DisasterOverview.fromJson(response.data!);
-    } catch (_) {
-      return _demoOverview;
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
     }
   }
 
@@ -196,15 +137,6 @@ class DisasterRepository {
     required String affectedArea,
     String? notes,
   }) async {
-    _demoStatus = DisasterStatus(
-      active: true,
-      disasterType: disasterType,
-      disasterLevel: disasterLevel,
-      affectedArea: affectedArea,
-      activatedAt: DateTime.now(),
-      activeIncidentsCount: 4,
-      respondersMobilizedCount: 12,
-    );
     try {
       final response = await _api.post<Map<String, dynamic>>(
         '/api/disaster/activate',
@@ -216,24 +148,19 @@ class DisasterRepository {
         },
       );
       return DisasterStatus.fromJson(response.data!);
-    } catch (_) {
-      return _demoStatus;
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
     }
   }
 
   Future<DisasterStatus> deactivate() async {
-    _demoStatus = const DisasterStatus(
-      active: false,
-      activeIncidentsCount: 0,
-      respondersMobilizedCount: 0,
-    );
     try {
       final response = await _api.post<Map<String, dynamic>>(
         '/api/disaster/deactivate',
       );
       return DisasterStatus.fromJson(response.data!);
-    } catch (_) {
-      return _demoStatus;
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
     }
   }
 
@@ -247,23 +174,8 @@ class DisasterRepository {
         '/api/disaster/incidents/$incidentId/triage',
         data: {'triageTag': triageTag, 'notes': notes},
       );
-    } catch (_) {
-      final index = _demoQueue.indexWhere((i) => i.id == incidentId);
-      if (index >= 0) {
-        final old = _demoQueue[index];
-        _demoQueue[index] = MassCasualtyIncident(
-          id: old.id,
-          emergencyType: old.emergencyType,
-          status: old.status,
-          priority: old.priority,
-          triageTag: triageTag,
-          latitude: old.latitude,
-          longitude: old.longitude,
-          notes: notes ?? old.notes,
-          createdAt: old.createdAt,
-          assignedRespondersCount: old.assignedRespondersCount,
-        );
-      }
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
     }
   }
 }

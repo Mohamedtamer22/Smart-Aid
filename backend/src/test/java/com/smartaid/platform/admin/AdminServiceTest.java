@@ -1,8 +1,10 @@
 package com.smartaid.platform.admin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -15,9 +17,14 @@ import com.smartaid.platform.auth.UserAccountRepository;
 import com.smartaid.platform.incident.IncidentRepository;
 import com.smartaid.platform.resource.AedDeviceRepository;
 import com.smartaid.platform.resource.AmbulanceRepository;
+import com.smartaid.platform.smarter.Hospital;
+import com.smartaid.platform.smarter.HospitalCapabilityRepository;
+import com.smartaid.platform.smarter.HospitalDtos;
 import com.smartaid.platform.smarter.HospitalRepository;
+import com.smartaid.platform.smarter.HospitalService;
 import com.smartaid.platform.volunteer.VolunteerProfile;
 import com.smartaid.platform.volunteer.VolunteerProfileRepository;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +37,8 @@ class AdminServiceTest {
     private VolunteerProfileRepository volunteers;
     private IncidentRepository incidents;
     private HospitalRepository hospitals;
+    private HospitalCapabilityRepository capabilities;
+    private HospitalService hospitalService;
     private AmbulanceRepository ambulances;
     private AedDeviceRepository aeds;
     private AuditLogRepository auditLogs;
@@ -44,13 +53,15 @@ class AdminServiceTest {
         volunteers = mock(VolunteerProfileRepository.class);
         incidents = mock(IncidentRepository.class);
         hospitals = mock(HospitalRepository.class);
+        capabilities = mock(HospitalCapabilityRepository.class);
+        hospitalService = new HospitalService(hospitals, capabilities);
         ambulances = mock(AmbulanceRepository.class);
         aeds = mock(AedDeviceRepository.class);
         auditLogs = mock(AuditLogRepository.class);
         audit = mock(AuditService.class);
         jdbc = mock(JdbcTemplate.class);
 
-        service = new AdminService(users, roles, volunteers, incidents, hospitals, ambulances, aeds, auditLogs, audit, jdbc);
+        service = new AdminService(users, roles, volunteers, incidents, hospitals, hospitalService, ambulances, aeds, auditLogs, audit, jdbc);
     }
 
     @Test
@@ -88,5 +99,33 @@ class AdminServiceTest {
         assertTrue(profile.isVerified());
         verify(volunteers).save(profile);
         verify(audit).record(eq(adminId), eq("VOLUNTEER_VERIFIED"), eq("VOLUNTEER_PROFILE"), eq(volunteerId), any());
+    }
+
+    @Test
+    void createHospital_returns_enriched_dto_and_persists_capabilities() {
+        UUID adminId = UUID.randomUUID();
+        UUID hospitalId = UUID.randomUUID();
+        when(hospitals.saveAndFlush(any(Hospital.class))).thenAnswer(inv -> {
+            Hospital h = inv.getArgument(0);
+            h.setId(hospitalId);
+            return h;
+        });
+
+        AdminDtos.CreateHospitalRequest req = new AdminDtos.CreateHospitalRequest(
+            "Cairo Trauma Center", 30.05, 31.23, 40, List.of("TRAUMA", "CARDIOLOGY"), List.of("TRAUMA_BAY")
+        );
+
+        HospitalDtos.HospitalResponse response = service.createHospital(adminId, req);
+
+        assertEquals(hospitalId.toString(), response.id());
+        assertEquals("Cairo Trauma Center", response.name());
+        assertEquals(40, response.estimatedCongestion());
+        assertTrue(response.verified());
+        assertFalse(response.sandboxData());
+        assertEquals(List.of("TRAUMA", "CARDIOLOGY"), response.specialties());
+        assertEquals(List.of("TRAUMA_BAY"), response.resources());
+        verify(jdbc).update(anyString(), eq(hospitalId), eq("TRAUMA"));
+        verify(jdbc).update(anyString(), eq(hospitalId), eq("TRAUMA_BAY"));
+        verify(audit).record(eq(adminId), eq("HOSPITAL_CREATED"), eq("HOSPITAL"), eq(hospitalId), any());
     }
 }

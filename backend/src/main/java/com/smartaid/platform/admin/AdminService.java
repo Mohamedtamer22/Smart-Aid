@@ -12,7 +12,9 @@ import com.smartaid.platform.incident.IncidentStatus;
 import com.smartaid.platform.resource.AedDeviceRepository;
 import com.smartaid.platform.resource.AmbulanceRepository;
 import com.smartaid.platform.smarter.Hospital;
+import com.smartaid.platform.smarter.HospitalDtos;
 import com.smartaid.platform.smarter.HospitalRepository;
+import com.smartaid.platform.smarter.HospitalService;
 import com.smartaid.platform.volunteer.VolunteerProfile;
 import com.smartaid.platform.volunteer.VolunteerProfileRepository;
 import java.time.Instant;
@@ -34,6 +36,7 @@ public class AdminService {
     private final VolunteerProfileRepository volunteers;
     private final IncidentRepository incidents;
     private final HospitalRepository hospitals;
+    private final HospitalService hospitalService;
     private final AmbulanceRepository ambulances;
     private final AedDeviceRepository aeds;
     private final AuditLogRepository auditLogs;
@@ -46,6 +49,7 @@ public class AdminService {
         VolunteerProfileRepository volunteers,
         IncidentRepository incidents,
         HospitalRepository hospitals,
+        HospitalService hospitalService,
         AmbulanceRepository ambulances,
         AedDeviceRepository aeds,
         AuditLogRepository auditLogs,
@@ -57,6 +61,7 @@ public class AdminService {
         this.volunteers = volunteers;
         this.incidents = incidents;
         this.hospitals = hospitals;
+        this.hospitalService = hospitalService;
         this.ambulances = ambulances;
         this.aeds = aeds;
         this.auditLogs = auditLogs;
@@ -175,7 +180,7 @@ public class AdminService {
     }
 
     @Transactional
-    public Hospital createHospital(UUID adminId, AdminDtos.CreateHospitalRequest request) {
+    public HospitalDtos.HospitalResponse createHospital(UUID adminId, AdminDtos.CreateHospitalRequest request) {
         Hospital hospital = new Hospital(
             request.name(),
             request.latitude(),
@@ -183,24 +188,26 @@ public class AdminService {
             true,
             request.estimatedCongestion() != null ? request.estimatedCongestion() : 25
         );
-        Hospital saved = hospitals.save(hospital);
+        Hospital saved = hospitals.saveAndFlush(hospital);
 
-        if (request.specialties() != null) {
-            for (String spec : request.specialties()) {
-                jdbc.update("INSERT INTO hospital_specialties (hospital_id, specialty, verified) VALUES (?, ?, true) ON CONFLICT DO NOTHING",
-                    saved.getId(), spec);
-            }
+        List<String> specialties = request.specialties() != null
+            ? request.specialties().stream().filter(s -> s != null && !s.isBlank()).map(String::trim).distinct().toList()
+            : List.of();
+        for (String spec : specialties) {
+            jdbc.update("INSERT INTO hospital_specialties (hospital_id, specialty, verified) VALUES (?, ?, true) ON CONFLICT DO NOTHING",
+                saved.getId(), spec);
         }
 
-        if (request.resources() != null) {
-            for (String res : request.resources()) {
-                jdbc.update("INSERT INTO hospital_resources (hospital_id, resource_code, available, verified_at) VALUES (?, ?, true, now()) ON CONFLICT DO NOTHING",
-                    saved.getId(), res);
-            }
+        List<String> resources = request.resources() != null
+            ? request.resources().stream().filter(r -> r != null && !r.isBlank()).map(String::trim).distinct().toList()
+            : List.of();
+        for (String res : resources) {
+            jdbc.update("INSERT INTO hospital_resources (hospital_id, resource_code, available, verified_at) VALUES (?, ?, true, now()) ON CONFLICT DO NOTHING",
+                saved.getId(), res);
         }
 
         audit.record(adminId, "HOSPITAL_CREATED", "HOSPITAL", saved.getId(), Map.of("name", request.name()));
-        return saved;
+        return hospitalService.toResponse(saved, specialties, resources);
     }
 
     public List<AdminDtos.AuditLogEntry> listAuditLogs() {

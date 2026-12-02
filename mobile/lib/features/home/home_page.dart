@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
@@ -14,6 +16,8 @@ import '../emergency/triage_sheet.dart';
 import '../healthcare/connected_healthcare_page.dart';
 import '../incidents/incidents_controller.dart';
 import '../incidents/incidents_page.dart';
+import '../map/live_map_page.dart';
+import '../notifications/notifications_controller.dart';
 import '../notifications/notifications_page.dart';
 import '../offline/offline_emergency_page.dart';
 import '../profile/medical_profile_page.dart';
@@ -30,6 +34,25 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> {
   int _index = 0;
+  Timer? _syncTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _syncTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+        if (!mounted) return;
+        ref.invalidate(myIncidentsProvider);
+        ref.invalidate(notificationsProvider);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _openSosFlow() async {
     final triage = await showModalBottomSheet(
@@ -74,6 +97,13 @@ class _HomePageState extends ConsumerState<HomePage> {
         ),
         actions: [
           const LanguageToggleButton(isCompact: true),
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),
+            ),
+            icon: const Icon(Icons.map_outlined),
+            tooltip: l.text('liveMap'),
+          ),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -439,10 +469,11 @@ class _UserHomeTab extends ConsumerWidget {
                       Expanded(
                         child: Text(
                           l.text('resourceDataNotice'),
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppTheme.charcoal,
-                            fontWeight: FontWeight.w500,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: AppTheme.charcoal,
+                                fontWeight: FontWeight.w500,
+                              ),
                         ),
                       ),
                       const Icon(
@@ -677,70 +708,75 @@ class _UserGpsStatusCard extends ConsumerWidget {
     final locationAsync = ref.watch(userLocationProvider);
 
     return locationAsync.when(
-      data: (pos) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: pos != null ? AppTheme.softSuccess : AppTheme.sky,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: pos != null
-                ? AppTheme.success.withValues(alpha: 0.32)
-                : AppTheme.border,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: (pos != null ? AppTheme.success : AppTheme.blue)
-                    .withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                pos != null
-                    ? Icons.gps_fixed_rounded
-                    : Icons.location_searching_rounded,
-                color: pos != null ? AppTheme.success : AppTheme.blue,
-                size: 18,
-              ),
+      data: (result) {
+        final pos = result.position;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: pos != null ? AppTheme.softSuccess : AppTheme.sky,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: pos != null
+                  ? AppTheme.success.withValues(alpha: 0.32)
+                  : AppTheme.border,
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    pos != null
-                        ? l.text('gpsLocked')
-                        : l.text('gettingLocation'),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: pos != null ? AppTheme.success : AppTheme.charcoal,
-                    ),
-                  ),
-                  if (pos != null)
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: (pos != null ? AppTheme.success : AppTheme.blue)
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  pos != null
+                      ? Icons.gps_fixed_rounded
+                      : Icons.location_searching_rounded,
+                  color: pos != null ? AppTheme.success : AppTheme.blue,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      '${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)} • ${l.format('accuracyMeters', {'meters': pos.accuracy.toStringAsFixed(1)})}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 11,
-                        color: AppTheme.textMuted,
+                      pos != null
+                          ? l.text('gpsLocked')
+                          : l.text('gettingLocation'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: pos != null
+                            ? AppTheme.success
+                            : AppTheme.charcoal,
                       ),
                     ),
-                ],
+                    if (pos != null)
+                      Text(
+                        '${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)} • ${l.format('accuracyMeters', {'meters': pos.accuracy.toStringAsFixed(1)})}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          color: AppTheme.textMuted,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              onPressed: () =>
-                  ref.read(userLocationProvider.notifier).refreshLocation(),
-              tooltip: l.text('refreshLocation'),
-            ),
-          ],
-        ),
-      ),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                onPressed: () =>
+                    ref.read(userLocationProvider.notifier).refreshLocation(),
+                tooltip: l.text('refreshLocation'),
+              ),
+            ],
+          ),
+        );
+      },
       loading: () => Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(

@@ -8,22 +8,11 @@ final resourceRepositoryProvider = Provider<ResourceRepository>(
 
 class VerifiedHospitalsNotifier extends AsyncNotifier<List<HospitalResource>> {
   @override
-  Future<List<HospitalResource>> build() async {
-    final repo = ref.read(resourceRepositoryProvider);
-    _refreshSilently(repo);
-    return repo.cachedOrFallbackHospitals();
-  }
-
-  void _refreshSilently(ResourceRepository repo) {
-    repo
-        .verifiedHospitals()
-        .then((data) {
-          state = AsyncData(data);
-        })
-        .catchError((_) {});
-  }
+  Future<List<HospitalResource>> build() async =>
+      ref.read(resourceRepositoryProvider).verifiedHospitals();
 
   Future<void> refresh() async {
+    state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(resourceRepositoryProvider).verifiedHospitals(),
     );
@@ -37,22 +26,11 @@ final verifiedHospitalsProvider =
 
 class VerifiedAedsNotifier extends AsyncNotifier<List<AedResource>> {
   @override
-  Future<List<AedResource>> build() async {
-    final repo = ref.read(resourceRepositoryProvider);
-    _refreshSilently(repo);
-    return repo.cachedOrFallbackAeds();
-  }
-
-  void _refreshSilently(ResourceRepository repo) {
-    repo
-        .verifiedAeds()
-        .then((data) {
-          state = AsyncData(data);
-        })
-        .catchError((_) {});
-  }
+  Future<List<AedResource>> build() async =>
+      ref.read(resourceRepositoryProvider).verifiedAeds();
 
   Future<void> refresh() async {
+    state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(resourceRepositoryProvider).verifiedAeds(),
     );
@@ -66,22 +44,11 @@ final verifiedAedsProvider =
 
 class AmbulancesNotifier extends AsyncNotifier<List<AmbulanceResource>> {
   @override
-  Future<List<AmbulanceResource>> build() async {
-    final repo = ref.read(resourceRepositoryProvider);
-    _refreshSilently(repo);
-    return repo.cachedOrFallbackAmbulances();
-  }
-
-  void _refreshSilently(ResourceRepository repo) {
-    repo
-        .ambulances()
-        .then((data) {
-          state = AsyncData(data);
-        })
-        .catchError((_) {});
-  }
+  Future<List<AmbulanceResource>> build() async =>
+      ref.read(resourceRepositoryProvider).ambulances();
 
   Future<void> refresh() async {
+    state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(resourceRepositoryProvider).ambulances(),
     );

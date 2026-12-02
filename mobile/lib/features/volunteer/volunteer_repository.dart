@@ -26,7 +26,8 @@ class VolunteerProfile {
       available: json['available'] == true,
       certificationValid: json['certificationValid'] == true,
       dispatchEligible: json['dispatchEligible'] == true,
-      skills: (json['skills'] as List<dynamic>?)
+      skills:
+          (json['skills'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],
@@ -62,7 +63,8 @@ class VolunteerIncident {
 
   factory VolunteerIncident.fromJson(Map<String, dynamic> json) {
     final incident = (json['incident'] as Map<String, dynamic>?) ?? const {};
-    final location = (incident['location'] as Map<String, dynamic>?) ?? const {};
+    final location =
+        (incident['location'] as Map<String, dynamic>?) ?? const {};
     return VolunteerIncident(
       id: (incident['id'] as String?) ?? '',
       emergencyType: (incident['emergencyType'] as String?) ?? '',
@@ -71,7 +73,8 @@ class VolunteerIncident {
       etaMinutes: (json['estimatedEtaMinutes'] as num?)?.toInt() ?? 0,
       latitude: (location['latitude'] as num?)?.toDouble() ?? 0.0,
       longitude: (location['longitude'] as num?)?.toDouble() ?? 0.0,
-      matchingSkills: (json['matchingSkills'] as List<dynamic>?)
+      matchingSkills:
+          (json['matchingSkills'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
           const [],
@@ -93,7 +96,8 @@ class VolunteerMission {
 
   factory VolunteerMission.fromJson(Map<String, dynamic> json) {
     final incident = (json['incident'] as Map<String, dynamic>?) ?? const {};
-    final location = (incident['location'] as Map<String, dynamic>?) ?? const {};
+    final location =
+        (incident['location'] as Map<String, dynamic>?) ?? const {};
     final eta = (json['estimatedEtaMinutes'] as num?)?.toInt() ?? 0;
     return VolunteerMission(
       id: (json['id'] as String?) ?? '',
@@ -142,70 +146,14 @@ class VolunteerRepository {
   VolunteerRepository(this._api);
   final ApiClient _api;
 
-  static VolunteerProfile _demoProfile = const VolunteerProfile(
-    verified: true,
-    available: true,
-    certificationValid: true,
-    dispatchEligible: true,
-    skills: ['CPR', 'FIRST_AID', 'AED', 'TRAUMA'],
-    latitude: 30.0444,
-    longitude: 31.2357,
-  );
-
-  static final List<VolunteerIncident> _demoNearbyIncidents = [
-    const VolunteerIncident(
-      id: 'INC-VOL-01',
-      emergencyType: 'CARDIAC',
-      priority: 'CRITICAL',
-      distanceKm: 0.8,
-      etaMinutes: 3,
-      latitude: 30.0450,
-      longitude: 31.2365,
-      matchingSkills: ['CPR', 'AED'],
-    ),
-    const VolunteerIncident(
-      id: 'INC-VOL-02',
-      emergencyType: 'TRAUMA',
-      priority: 'HIGH',
-      distanceKm: 1.4,
-      etaMinutes: 5,
-      latitude: 30.0410,
-      longitude: 31.2310,
-      matchingSkills: ['FIRST_AID', 'TRAUMA'],
-    ),
-    const VolunteerIncident(
-      id: 'INC-VOL-03',
-      emergencyType: 'MEDICAL',
-      priority: 'MEDIUM',
-      distanceKm: 2.1,
-      etaMinutes: 8,
-      latitude: 30.0490,
-      longitude: 31.2400,
-      matchingSkills: ['FIRST_AID'],
-    ),
-  ];
-
-  static VolunteerMission? _demoActiveMission;
-
-  static VolunteerDashboard get _demoDashboard => VolunteerDashboard(
-    profile: _demoProfile,
-    nearbyEligibleIncidents: _demoNearbyIncidents.length,
-    activeMission: _demoActiveMission,
-  );
-
   Future<VolunteerDashboard> dashboard() async {
     try {
       final response = await _api.get<Map<String, dynamic>>(
         '/api/volunteers/dashboard',
       );
-      if (response.data == null) return _demoDashboard;
       return VolunteerDashboard.fromJson(response.data!);
     } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        return _demoDashboard;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(error);
     }
   }
 
@@ -214,153 +162,40 @@ class VolunteerRepository {
       final response = await _api.post<Map<String, dynamic>>(
         '/api/volunteers/me/onboarding',
       );
-      if (response.data == null) return _demoProfile;
       return VolunteerProfile.fromJson(response.data!);
     } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        return _demoProfile;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(error);
     }
   }
 
-  Future<VolunteerProfile> updateAvailability(bool available) async {
-    try {
-      final updated = await _profilePut(
-        '/api/volunteers/me/availability',
-        {'available': available},
-      );
-      _demoProfile = updated;
-      return updated;
-    } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        _demoProfile = VolunteerProfile(
-          verified: _demoProfile.verified,
-          available: available,
-          certificationValid: _demoProfile.certificationValid,
-          dispatchEligible: _demoProfile.dispatchEligible,
-          skills: _demoProfile.skills,
-          latitude: _demoProfile.latitude,
-          longitude: _demoProfile.longitude,
-        );
-        return _demoProfile;
-      }
-      throw failure;
-    }
-  }
+  Future<VolunteerProfile> updateAvailability(bool available) =>
+      _profilePut('/api/volunteers/me/availability', {'available': available});
 
-  Future<VolunteerProfile> updateLocation(double latitude, double longitude) async {
-    try {
-      final updated = await _profilePut('/api/volunteers/me/location', {
+  Future<VolunteerProfile> updateLocation(double latitude, double longitude) =>
+      _profilePut('/api/volunteers/me/location', {
         'latitude': latitude,
         'longitude': longitude,
       });
-      _demoProfile = updated;
-      return updated;
-    } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        _demoProfile = VolunteerProfile(
-          verified: _demoProfile.verified,
-          available: _demoProfile.available,
-          certificationValid: _demoProfile.certificationValid,
-          dispatchEligible: _demoProfile.dispatchEligible,
-          skills: _demoProfile.skills,
-          latitude: latitude,
-          longitude: longitude,
-        );
-        return _demoProfile;
-      }
-      throw failure;
-    }
-  }
 
   Future<List<VolunteerIncident>> nearbyIncidents() async {
     try {
       final response = await _api.get<List<dynamic>>(
         '/api/volunteers/incidents/nearby',
       );
-      if (response.data == null) return const [];
-      return response.data!
+      return (response.data ?? const [])
           .cast<Map<String, dynamic>>()
           .map(VolunteerIncident.fromJson)
           .toList();
     } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        return _demoNearbyIncidents;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(error);
     }
   }
 
-  Future<VolunteerMission> accept(String incidentId) async {
-    try {
-      final res = await _missionPost(
-        '/api/volunteers/incidents/$incidentId/accept',
-      );
-      _demoActiveMission = res;
-      return res;
-    } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        final matching = _demoNearbyIncidents.firstWhere(
-          (inc) => inc.id == incidentId,
-          orElse: () => _demoNearbyIncidents.first,
-        );
-        _demoActiveMission = VolunteerMission(
-          id: 'MISS-${DateTime.now().millisecondsSinceEpoch}',
-          status: 'ACCEPTED',
-          etaMinutes: matching.etaMinutes,
-          incident: matching,
-        );
-        return _demoActiveMission!;
-      }
-      throw failure;
-    }
-  }
+  Future<VolunteerMission> accept(String incidentId) =>
+      _missionPost('/api/volunteers/incidents/$incidentId/accept');
 
-  Future<VolunteerMission> updateMission(String missionId, String status) async {
-    try {
-      final res = await _missionPatch(
-        '/api/volunteers/missions/$missionId',
-        {'status': status},
-      );
-      if (status == 'COMPLETED' || status == 'CANCELLED') {
-        _demoActiveMission = null;
-      } else {
-        _demoActiveMission = res;
-      }
-      return res;
-    } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        if (_demoActiveMission != null) {
-          if (status == 'COMPLETED' || status == 'CANCELLED') {
-            final completed = VolunteerMission(
-              id: _demoActiveMission!.id,
-              status: status,
-              etaMinutes: 0,
-              incident: _demoActiveMission!.incident,
-            );
-            _demoActiveMission = null;
-            return completed;
-          } else {
-            _demoActiveMission = VolunteerMission(
-              id: _demoActiveMission!.id,
-              status: status,
-              etaMinutes: _demoActiveMission!.etaMinutes,
-              incident: _demoActiveMission!.incident,
-            );
-            return _demoActiveMission!;
-          }
-        }
-      }
-      throw failure;
-    }
-  }
+  Future<VolunteerMission> updateMission(String missionId, String status) =>
+      _missionPatch('/api/volunteers/missions/$missionId', {'status': status});
 
   Future<VolunteerProfile> _profilePut(String path, Object data) async {
     try {

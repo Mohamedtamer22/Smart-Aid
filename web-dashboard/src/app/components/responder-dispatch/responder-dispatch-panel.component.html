@@ -1,0 +1,217 @@
+@if (incidentId) {
+  <section class="card-panel dispatch-panel" [attr.aria-label]="t.dispatchAria">
+    <div class="panel-header">
+      <div>
+        <h2>
+          {{ t.dispatchTitle }} {{ incidentId.slice(0, 8) }}…
+        </h2>
+        <p class="panel-sub">
+          {{ t.dispatchSubPre }}{{ activeResponderCount }}{{ t.dispatchSubMid }} {{ remainingSlots }} {{ t.dispatchSubPost }}
+        </p>
+      </div>
+      <div class="panel-controls">
+        <span class="status-pill status-info">
+          {{ detail?.incident?.status ?? incidentSummary?.status ?? 'ACTIVE' }}
+        </span>
+        <button type="button" class="btn-sm btn-outline" (click)="onRefresh()" [disabled]="loading || submitting">
+          {{ t.syncDetail }}
+        </button>
+        <button type="button" class="btn-sm btn-outline" (click)="closePanel.emit()">
+          {{ t.close }}
+        </button>
+      </div>
+    </div>
+
+    @if (errorMessage) {
+      <div class="banner-error dispatch-alert" role="alert">{{ errorMessage }}</div>
+    }
+
+    @if (incidentUnavailableForDispatch) {
+      <div class="banner-info dispatch-alert" role="status">
+        {{ t.unavailableStatusPre }} <strong>{{ detail?.incident?.status ?? incidentSummary?.status }}</strong> {{ t.unavailableStatusPost }}
+      </div>
+    }
+
+    <div class="dispatch-grid">
+      <!-- Current Incident Responders -->
+      <div class="dispatch-subcard">
+        <div class="subcard-head">
+          <h3>{{ t.assignedRespondersTitle }} ({{ existingResponders.length }})</h3>
+          <span class="slot-meter">{{ t.maxActiveBadge }}</span>
+        </div>
+        <div class="table-wrap">
+          <table class="ecc-table">
+            <thead>
+              <tr>
+                <th>{{ t.colResponder }}</th>
+                <th>{{ t.colStatus }}</th>
+                <th>{{ t.colTask }}</th>
+                <th>{{ t.colEta }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (resp of existingResponders; track resp.volunteerId) {
+                <tr>
+                  <td>
+                    <strong>{{ resp.displayName }}</strong>
+                    @if (resp.taskNotes) {
+                      <div class="muted">{{ resp.taskNotes }}</div>
+                    }
+                  </td>
+                  <td>
+                    <span class="status-pill" [ngClass]="resp.status === 'ACCEPTED' || resp.status === 'ARRIVED' ? 'status-info' : 'status-muted'">
+                      {{ resp.status }}
+                    </span>
+                  </td>
+                  <td class="mono">{{ resp.taskType ?? 'PRIMARY_RESPONSE' }}</td>
+                  <td>{{ resp.etaMinutes != null ? resp.etaMinutes + ' ' + t.minUnit : '—' }}</td>
+                </tr>
+              } @empty {
+                <tr>
+                  <td colspan="4" class="empty-cell">{{ t.noAssignedResponders }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Ranked Recommendations Picker -->
+      <div class="dispatch-subcard">
+        <div class="subcard-head">
+          <h3>{{ t.rankedCandidatesTitle }}</h3>
+          <span class="slot-meter">{{ selectedIds.length }} / {{ remainingSlots }} {{ t.selectedLabel }}</span>
+        </div>
+
+        @if (loading) {
+          <div class="empty-cell">{{ t.loadingDetail }}</div>
+        } @else {
+          <div class="candidate-list">
+            @for (c of candidates; track c.responderId; let idx = $index) {
+              <div
+                class="candidate-row"
+                [class.selected]="isSelected(c.responderId)"
+                [class.disabled-row]="c.alreadyOnIncident || c.busyElsewhere || incidentUnavailableForDispatch"
+              >
+                <label class="candidate-check">
+                  <input
+                    type="checkbox"
+                    [checked]="isSelected(c.responderId)"
+                    [disabled]="
+                      submitting ||
+                      incidentUnavailableForDispatch ||
+                      c.alreadyOnIncident ||
+                      c.busyElsewhere ||
+                      (!isSelected(c.responderId) && !canSelectMore())
+                    "
+                    (change)="toggleCandidate(c)"
+                  />
+                  <span class="candidate-main">
+                    <span class="candidate-title-row">
+                      <strong>#{{ idx + 1 }} {{ c.displayName }}</strong>
+                      <span class="score-badge">{{ c.score }} pts</span>
+                      <span class="eta-chip">ETA {{ c.etaMinutes }} {{ t.minUnit }}</span>
+                    </span>
+                    <span class="candidate-meta">
+                      @if (c.matchingSkills.length > 0) {
+                        <span class="skill-tags">
+                          @for (skill of c.matchingSkills; track skill) {
+                            <span class="rbac-tag">{{ skill }}</span>
+                          }
+                        </span>
+                      }
+                      <span class="muted">{{ c.reasons.join(' • ') }}</span>
+                    </span>
+                    @if (c.alreadyOnIncident) {
+                      <span class="conflict-note">{{ t.alreadyAssigned }}</span>
+                    } @else if (c.busyElsewhere) {
+                      <span class="conflict-note">{{ t.activeMissionOn }} {{ c.activeMissionId?.slice(0, 8) }}…</span>
+                    }
+                  </span>
+                </label>
+
+                @if (isSelected(c.responderId)) {
+                  <div class="task-editor">
+                    <label class="task-field">
+                      <span>{{ t.taskRole }}</span>
+                      <select
+                        [(ngModel)]="draftFor(c.responderId).taskPreset"
+                        [name]="'taskPreset_' + c.responderId"
+                      >
+                        <option value="PRIMARY_RESPONSE">PRIMARY_RESPONSE</option>
+                        <option value="TRIAGE_CPR_SUPPORT">TRIAGE_CPR_SUPPORT</option>
+                        <option value="AED_CROWD_CONTROL">AED_CROWD_CONTROL</option>
+                        <option value="CUSTOM">{{ t.customTaskOption }}</option>
+                      </select>
+                    </label>
+                    @if (draftFor(c.responderId).taskPreset === 'CUSTOM') {
+                      <label class="task-field">
+                        <span>{{ t.customTaskLabel }}</span>
+                        <input
+                          type="text"
+                          maxlength="64"
+                          [(ngModel)]="draftFor(c.responderId).customTaskType"
+                          [name]="'customTask_' + c.responderId"
+                          [placeholder]="t.customTaskPlaceholder"
+                        />
+                      </label>
+                    }
+                    <label class="task-field task-notes-field">
+                      <span>{{ t.dispatchNotes }}</span>
+                      <input
+                        type="text"
+                        maxlength="500"
+                        [(ngModel)]="draftFor(c.responderId).taskNotes"
+                        [name]="'taskNotes_' + c.responderId"
+                        [placeholder]="t.dispatchNotesPlaceholder"
+                      />
+                    </label>
+                  </div>
+                }
+              </div>
+            } @empty {
+              <div class="empty-cell">
+                {{ t.noCandidates }}
+              </div>
+            }
+          </div>
+        }
+
+        <div class="dispatch-footer">
+          <span class="muted">
+            @if (remainingSlots === 0) {
+              {{ t.maxAssignedMsg }}
+            } @else if (selectedIds.length === 0) {
+              {{ t.selectUpToPre }} {{ remainingSlots }} {{ t.selectUpToPost }}
+            } @else {
+              {{ t.readyToAssignPre }} {{ selectedIds.length }} {{ t.readyToAssignPost }}
+              @for (sid of selectedIds; track sid; let last = $last) {
+                <strong>{{ candidateName(sid) }}</strong>{{ last ? '' : ', ' }}
+              }
+            }
+          </span>
+          <button
+            type="button"
+            class="btn-primary btn-sm"
+            [disabled]="
+              submitting ||
+              loading ||
+              incidentUnavailableForDispatch ||
+              remainingSlots === 0 ||
+              selectedIds.length === 0 ||
+              selectedIds.length > remainingSlots
+            "
+            (click)="onSubmit()"
+          >
+            @if (submitting) {
+              <span class="spinner" aria-hidden="true"></span>
+              <span>{{ t.assigning }}</span>
+            } @else {
+              <span>{{ t.assignSelectedBtn }} ({{ selectedIds.length }})</span>
+            }
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+}

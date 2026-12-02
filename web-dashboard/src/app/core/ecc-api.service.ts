@@ -1,6 +1,17 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { AuthService } from './auth.service';
+import {
+  AnalyticsOverview,
+  DispatchRecommendation,
+  EmsIncidentDetail,
+  HospitalItem,
+  MapFeedResponse,
+  MapFilterState,
+  ResearchReport,
+  ResponderAssignmentItem,
+  SandboxAdapterStatus,
+} from './ecc.models';
 
 @Injectable({ providedIn: 'root' })
 export class EccApiService {
@@ -41,9 +52,13 @@ export class EccApiService {
     return this.http.get<Array<Record<string, unknown>>>(this.url('/api/admin/audit-logs'));
   }
 
-  // EMS & Live Incidents + Smart ER
+  // EMS & Live Incidents + Smart ER + Multi-Responder Dispatch
   getEmsDashboard() {
     return this.http.get<Record<string, unknown>>(this.url('/api/ems/dashboard'));
+  }
+
+  getEmsIncidentDetail(incidentId: string) {
+    return this.http.get<EmsIncidentDetail>(this.url(`/api/ems/incidents/${incidentId}`));
   }
 
   assignEmsToIncident(incidentId: string) {
@@ -53,26 +68,63 @@ export class EccApiService {
     );
   }
 
+  assignEmsResponders(incidentId: string, responders: ResponderAssignmentItem[]) {
+    return this.http.post<EmsIncidentDetail>(
+      this.url(`/api/ems/incidents/${incidentId}/assign-responders`),
+      { responders },
+    );
+  }
+
+  getSmartDispatchRecommendations(incidentId: string) {
+    return this.http.get<DispatchRecommendation[]>(
+      this.url(`/api/smart-dispatch/incidents/${incidentId}/recommendations`),
+    );
+  }
+
   getSmartErRecommendations(incidentId: string) {
     return this.http.get<Array<Record<string, unknown>>>(
       this.url(`/api/smart-er/incidents/${incidentId}/recommendations`),
     );
   }
 
-  // Analytics & Research Benchmark
+  // Spatial Map Feed
+  getMapFeed(filters: MapFilterState) {
+    let params = new HttpParams()
+      .set('includeIncidents', String(filters.includeIncidents))
+      .set('includeResponders', String(filters.includeResponders))
+      .set('includeHospitals', String(filters.includeHospitals))
+      .set('includeAeds', String(filters.includeAeds))
+      .set('includeAmbulances', String(filters.includeAmbulances));
+
+    const priority = filters.priority.trim();
+    const status = filters.status.trim();
+    const emergencyType = filters.emergencyType.trim();
+
+    if (priority) params = params.set('priority', priority);
+    if (status) params = params.set('status', status);
+    if (emergencyType) params = params.set('emergencyType', emergencyType);
+
+    return this.http.get<MapFeedResponse>(this.url('/api/map/feed'), { params });
+  }
+
+  // Analytics, Research Benchmark & Sandbox Adapter Status
   getAnalyticsDashboard() {
-    return this.http.get<Record<string, unknown>>(this.url('/api/analytics/dashboard'));
+    return this.http.get<AnalyticsOverview>(this.url('/api/analytics/dashboard'));
   }
 
   getSmartErResearchComparison() {
-    return this.http.get<Record<string, unknown>>(
+    return this.http.get<ResearchReport>(
       this.url('/api/analytics/research/smart-er-comparison'),
     );
   }
 
+  getSandboxStatus() {
+    return this.http.get<SandboxAdapterStatus[]>(this.url('/api/analytics/sandbox-status'));
+  }
+
   // Hospitals, Fleet & AEDs
   getHospitals() {
-    return this.http.get<Array<Record<string, unknown>>>(this.url('/api/hospitals'));
+    return this.http.get<HospitalItem[]>(this.url('/api/hospitals'));
   }
 
   updateHospitalCapacity(hospitalId: string, estimatedCongestion: number, sourceNote: string) {

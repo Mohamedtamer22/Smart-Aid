@@ -13,7 +13,8 @@ void showOfficialCertificate(
   bool isArabic = true,
 }) {
   final issueDate = date ?? DateTime.now();
-  final certId = certificateId ??
+  final certId =
+      certificateId ??
       'SA-CERT-${issueDate.year}-${(courseTitle.hashCode.abs() % 9000 + 1000)}';
 
   showDialog<void>(
@@ -23,7 +24,9 @@ void showOfficialCertificate(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       backgroundColor: Colors.transparent,
       child: _CertificateCard(
-        recipientName: recipientName.trim().isEmpty ? 'Mohamed Tamer' : recipientName.trim(),
+        recipientName: recipientName.trim().isEmpty
+            ? 'Mohamed Tamer'
+            : recipientName.trim(),
         courseTitle: courseTitle,
         score: score,
         issueDate: issueDate,
@@ -53,12 +56,32 @@ class _CertificateCard extends StatelessWidget {
 
   String _formatDate(DateTime dt) {
     const monthsAr = [
-      'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-      'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+      'يناير',
+      'فبراير',
+      'مارس',
+      'أبريل',
+      'مايو',
+      'يونيو',
+      'يوليو',
+      'أغسطس',
+      'سبتمبر',
+      'أكتوبر',
+      'نوفمبر',
+      'ديسمبر',
     ];
     const monthsEn = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
     ];
     if (isArabic) {
       return '${dt.day} ${monthsAr[dt.month - 1]} ${dt.year} م';
@@ -95,7 +118,10 @@ class _CertificateCard extends StatelessWidget {
               // Outer Certificate Border Frame
               Container(
                 margin: const EdgeInsets.all(10),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 18,
+                ),
                 decoration: BoxDecoration(
                   border: Border.all(color: goldColor, width: 2.5),
                   borderRadius: BorderRadius.circular(14),
@@ -103,7 +129,10 @@ class _CertificateCard extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    border: Border.all(color: goldColor.withValues(alpha: 0.45), width: 1),
+                    border: Border.all(
+                      color: goldColor.withValues(alpha: 0.45),
+                      width: 1,
+                    ),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Column(
@@ -112,7 +141,11 @@ class _CertificateCard extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.workspace_premium, color: goldColor, size: 28),
+                          Icon(
+                            Icons.workspace_premium,
+                            color: goldColor,
+                            size: 28,
+                          ),
                           const SizedBox(width: 8),
                           Column(
                             children: [
@@ -149,7 +182,10 @@ class _CertificateCard extends StatelessWidget {
 
                       // Certificate Ribbon Badge
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 5,
+                        ),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
                             colors: [darkGold, goldColor, darkGold],
@@ -192,7 +228,10 @@ class _CertificateCard extends StatelessWidget {
 
                       // Recipient Name
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
                         decoration: const BoxDecoration(
                           border: Border(
                             bottom: BorderSide(color: goldColor, width: 2),
@@ -228,11 +267,16 @@ class _CertificateCard extends StatelessWidget {
                       // Course Title Card
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
                         decoration: BoxDecoration(
                           color: const Color(0xFFF3EEDF),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: goldColor.withValues(alpha: 0.5)),
+                          border: Border.all(
+                            color: goldColor.withValues(alpha: 0.5),
+                          ),
                         ),
                         child: Column(
                           children: [
@@ -249,7 +293,11 @@ class _CertificateCard extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Icon(Icons.star, color: goldColor, size: 14),
+                                const Icon(
+                                  Icons.star,
+                                  color: goldColor,
+                                  size: 14,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   isArabic
@@ -274,17 +322,28 @@ class _CertificateCard extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              const Icon(Icons.calendar_today_outlined, size: 12, color: AppTheme.textMuted),
+                              const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 12,
+                                color: AppTheme.textMuted,
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 '${isArabic ? 'تاريخ الاعتماد: ' : 'Date: '}${_formatDate(issueDate)}',
-                                style: const TextStyle(fontSize: 10.5, color: Color(0xFF666666)),
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: Color(0xFF666666),
+                                ),
                               ),
                             ],
                           ),
                           Row(
                             children: [
-                              const Icon(Icons.qr_code_2, size: 13, color: goldColor),
+                              const Icon(
+                                Icons.qr_code_2,
+                                size: 13,
+                                color: goldColor,
+                              ),
                               const SizedBox(width: 4),
                               Text(
                                 certId,
@@ -307,7 +366,10 @@ class _CertificateCard extends StatelessWidget {
                         children: [
                           const Divider(color: goldColor, thickness: 1),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 3,
+                            ),
                             decoration: BoxDecoration(
                               color: creamBg,
                               border: Border.all(color: goldColor, width: 1.5),
@@ -316,10 +378,16 @@ class _CertificateCard extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.verified_user, color: darkGold, size: 13),
+                                const Icon(
+                                  Icons.verified_user,
+                                  color: darkGold,
+                                  size: 13,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  isArabic ? 'الاعتماد والمصادقة الرسمية' : 'OFFICIAL ENDORSEMENT',
+                                  isArabic
+                                      ? 'الاعتماد والمصادقة الرسمية'
+                                      : 'OFFICIAL ENDORSEMENT',
                                   style: const TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.w800,
@@ -355,7 +423,9 @@ class _CertificateCard extends StatelessWidget {
                                   width: 120,
                                   height: 1,
                                   color: goldColor.withValues(alpha: 0.7),
-                                  margin: const EdgeInsets.symmetric(vertical: 2),
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
                                 ),
                                 const Text(
                                   'ENG / Mohamed Tamer',
@@ -395,7 +465,11 @@ class _CertificateCard extends StatelessWidget {
                               ],
                             ),
                             child: const Center(
-                              child: Icon(Icons.shield_outlined, color: darkGold, size: 24),
+                              child: Icon(
+                                Icons.shield_outlined,
+                                color: darkGold,
+                                size: 24,
+                              ),
                             ),
                           ),
                           // Signer 2: ENG / Mohamed Mahmoud
@@ -416,7 +490,9 @@ class _CertificateCard extends StatelessWidget {
                                   width: 120,
                                   height: 1,
                                   color: goldColor.withValues(alpha: 0.7),
-                                  margin: const EdgeInsets.symmetric(vertical: 2),
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 2,
+                                  ),
                                 ),
                                 const Text(
                                   'ENG / Mohamed Mahmoud',
@@ -442,6 +518,18 @@ class _CertificateCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      Text(
+                        isArabic
+                            ? 'نموذج تدريبي برمجي — هذه الشهادة للعرض والتقييم العلمي وليست ترخيصاً طبياً مهنياً.'
+                            : 'Software Prototype Training Certificate — for educational evaluation only, not a clinical license.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          color: Color(0xFF64748B),
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -464,11 +552,14 @@ class _CertificateCard extends StatelessWidget {
                         ),
                         icon: const Icon(Icons.copy_rounded, size: 16),
                         label: Text(
-                          isArabic ? 'نسخ بيانات الاعتماد' : 'Copy Verification',
+                          isArabic
+                              ? 'نسخ بيانات الاعتماد'
+                              : 'Copy Verification',
                           style: const TextStyle(fontSize: 12),
                         ),
                         onPressed: () {
-                          final text = 'Smart Aid Certified Training\nRecipient: $recipientName\nCourse: $courseTitle\nScore: ${score.toStringAsFixed(0)}%\nSerial: $certId\nCertified By: ENG/Mohamed Tamer & ENG/Mohamed Mahmoud';
+                          final text =
+                              'Smart Aid Certified Training\nRecipient: $recipientName\nCourse: $courseTitle\nScore: ${score.toStringAsFixed(0)}%\nSerial: $certId\nCertified By: ENG/Mohamed Tamer & ENG/Mohamed Mahmoud';
                           Clipboard.setData(ClipboardData(text: text));
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -487,7 +578,10 @@ class _CertificateCard extends StatelessWidget {
                     FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: navyColor,
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 10,
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),

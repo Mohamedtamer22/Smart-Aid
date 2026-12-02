@@ -4,7 +4,6 @@ import com.smartaid.platform.audit.AuditService;
 import com.smartaid.platform.exception.ApiException;
 import jakarta.validation.Valid;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -21,26 +20,35 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/hospitals")
 public class HospitalController {
     private final HospitalRepository hospitals;
+    private final HospitalService hospitalService;
     private final SmartErController smartErController;
     private final AuditService audit;
 
-    public HospitalController(HospitalRepository hospitals, SmartErController smartErController, AuditService audit) {
+    public HospitalController(
+            HospitalRepository hospitals,
+            HospitalService hospitalService,
+            SmartErController smartErController,
+            AuditService audit
+    ) {
         this.hospitals = hospitals;
+        this.hospitalService = hospitalService;
         this.smartErController = smartErController;
         this.audit = audit;
     }
 
     @GetMapping
     List<HospitalDtos.HospitalResponse> verifiedHospitals() {
-        return hospitals.findByVerifiedTrue().stream()
-                .map(hospital -> new HospitalDtos.HospitalResponse(hospital.getId().toString(), hospital.getName(),
-                        hospital.getLatitude(), hospital.getLongitude(), hospital.getUpdatedAt()))
-                .sorted(Comparator.comparing(HospitalDtos.HospitalResponse::name, String.CASE_INSENSITIVE_ORDER))
-                .toList();
+        return hospitalService.listVerifiedHospitals();
+    }
+
+    @GetMapping("/{id}")
+    HospitalDtos.HospitalResponse getHospital(@PathVariable UUID id) {
+        return hospitalService.getHospital(id);
     }
 
     /** Compatibility alias for GET /api/hospitals/recommendation/{incidentId} */
     @GetMapping("/recommendation/{incidentId}")
+    @PreAuthorize("hasAnyRole('EMS','ADMIN')")
     List<SmartErService.HospitalRecommendation> recommendation(@PathVariable UUID incidentId) {
         return smartErController.recommendations(incidentId);
     }

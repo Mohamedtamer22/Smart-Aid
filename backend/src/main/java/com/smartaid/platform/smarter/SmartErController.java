@@ -22,7 +22,7 @@ public class SmartErController {
     }
     @GetMapping("/incidents/{incidentId}/recommendations")
     @PreAuthorize("hasAnyRole('EMS','ADMIN')")
-    List<SmartErService.HospitalRecommendation> recommendations(@PathVariable java.util.UUID incidentId) {
+    public List<SmartErService.HospitalRecommendation> recommendations(@PathVariable java.util.UUID incidentId) {
         return rank(incidentId);
     }
     /** Compatibility route for the documented Smart ER API contract. */

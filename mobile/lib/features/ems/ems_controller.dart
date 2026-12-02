@@ -8,3 +8,8 @@ final emsRepositoryProvider = Provider<EmsRepository>(
 final emsDashboardProvider = FutureProvider.autoDispose<EmsDashboard>(
   (ref) => ref.read(emsRepositoryProvider).dashboard(),
 );
+final smartDispatchRecommendationsProvider = FutureProvider.autoDispose
+    .family<List<SmartDispatchRecommendation>, String>(
+      (ref, incidentId) =>
+          ref.read(emsRepositoryProvider).recommendations(incidentId),
+    );

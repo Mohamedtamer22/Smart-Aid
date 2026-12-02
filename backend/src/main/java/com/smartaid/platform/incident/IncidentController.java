@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -55,6 +56,7 @@ public class IncidentController {
 
     /** Compatibility alias for POST /api/incidents/{id}/accept */
     @PostMapping("/{id}/accept")
+    @PreAuthorize("hasRole('VOLUNTEER')")
     public com.smartaid.platform.volunteer.VolunteerDtos.MissionResponse acceptIncident(@PathVariable UUID id, Authentication authentication) {
         return volunteerService.accept(userId(authentication), id);
     }

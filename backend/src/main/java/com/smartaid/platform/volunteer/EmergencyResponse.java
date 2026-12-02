@@ -109,4 +109,5 @@ public class EmergencyResponse {
     public Instant getAcceptedAt() { return acceptedAt; }
     public Instant getArrivedAt() { return arrivedAt; }
     public Instant getCompletedAt() { return completedAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
 }

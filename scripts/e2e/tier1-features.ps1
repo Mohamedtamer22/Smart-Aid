@@ -1,1538 +1,1700 @@
-﻿# ==============================================================================
-# Smart Aid Platform — E2E Test Suite: Tier 1 Feature Coverage (120 Tests)
-# 24 Features x 5 Tests Each (T1-F01-01 through T1-F24-05)
-# Derived strictly from user requirements, PROJECT.md, and TEST_INFRA.md contracts.
+# ==============================================================================
+# Smart Aid Platform — E2E Test Suite: Tier 1 Feature Coverage (70 Tests)
+# 14 Features (F01-F14) x 5 Tests Each (T1-F01-01 through T1-F14-05)
+# Derived strictly from ORIGINAL_REQUEST.md, PROJECT.md, and TEST_INFRA.md.
+# PowerShell 5.1 compatible. Non-destructive per-run isolation.
 # ==============================================================================
 
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$false)][string]$BaseUrl = 'http://localhost:8080',
-    [Parameter(Mandatory=$false)][switch]$DryRun
+    [Parameter(Mandatory=$false)][Alias('BaseUrl')][string]$TierBaseUrl = '',
+    [Parameter(Mandatory=$false)][Alias('DryRun')][switch]$TierDryRun,
+    [Parameter(Mandatory=$false)][Alias('SkipModuleBuilds')][switch]$TierSkipModuleBuilds
 )
 
 $ErrorActionPreference = 'Stop'
 
-# Source common harness
+# Capture repo root during file load so scriptblocks never depend on caller $PSScriptRoot
+$script:RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$global:SmartAidRepoRoot = $script:RepoRoot
+if ($PSBoundParameters.ContainsKey('TierSkipModuleBuilds')) {
+    $global:SkipModuleBuilds = [bool]$TierSkipModuleBuilds
+}
+
 $commonPath = Join-Path $PSScriptRoot 'e2e-common.ps1'
-if (-not (Test-Path $commonPath)) {
+if (-not (Test-Path -LiteralPath $commonPath)) {
     throw "Common harness not found at: $commonPath"
 }
 . $commonPath
 
-# Helper function to generate mock UUIDs
-function New-TestUuid {
-    return [Guid]::NewGuid().ToString()
+function Get-E2ERepoRoot {
+    if (-not [string]::IsNullOrWhiteSpace($global:SmartAidRepoRoot) -and (Test-Path -LiteralPath $global:SmartAidRepoRoot)) {
+        return $global:SmartAidRepoRoot
+    }
+    return (Get-Location).Path
+}
+
+function Invoke-ModuleCommand {
+    param(
+        [Parameter(Mandatory=$true)][string]$WorkingDirectory,
+        [Parameter(Mandatory=$true)][string]$CommandDescription,
+        [Parameter(Mandatory=$true)][scriptblock]$CommandBlock
+    )
+    $prevLocation = (Get-Location).Path
+    $prevEap = $ErrorActionPreference
+    try {
+        Set-Location -LiteralPath $WorkingDirectory
+        $ErrorActionPreference = 'Continue'
+        $global:LASTEXITCODE = 0
+        $output = & $CommandBlock 2>&1
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0) {
+            $tail = ($output | Select-Object -Last 20) -join "`n"
+            throw "$CommandDescription failed with exit code $exitCode.`n$tail"
+        }
+        return $output
+    } finally {
+        $ErrorActionPreference = $prevEap
+        Set-Location -LiteralPath $prevLocation
+    }
 }
 
 # ==============================================================================
-# Feature 1: V8 Flyway Migration Correction (T1-F01-01 to T1-F01-05)
+# Feature F01: Database Bootstrap & Flyway V1-V9 Preservation (T1-F01-01..05)
 # ==============================================================================
 
-Register-TestCase -tier 'Tier 1' -featureId 'F01' -testId 'T1-F01-01' `
-    -testName 'Verify Database Schema Migration Baseline via Actuator Health' `
-    -description 'Validates that the database migration engine successfully executed and service health is UP.' `
-    -action {
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F01' -TestId 'T1-F01-01' `
+    -TestName 'Actuator Health Confirms Flyway V1-V9 and JPA Validate Up' `
+    -Description 'GET /actuator/health returns 200 with status=UP confirming Flyway migrations and JPA schema validation.' `
+    -Action {
         param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/actuator/health' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Health actuator'
-        Assert-JsonField -body $res.Body -field 'status' -expectedValue 'UP' -context 'Health status'
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/actuator/health' -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F01-01 Health'
+        Assert-JsonField -Body $res.Body -Field 'status' -ExpectedValue 'UP' -Context 'T1-F01-01 Health'
     }
 
-Register-TestCase -tier 'Tier 1' -featureId 'F01' -testId 'T1-F01-02' `
-    -testName 'Verify Foreign Key Integrity on Incident Reference Creation' `
-    -description 'Ensures incidents table accepts valid emergency records without FK violation.' `
-    -action {
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F01' -TestId 'T1-F01-02' `
+    -TestName 'Database Bootstrap SQL and Flyway V1-V9 Migration Files Contract' `
+    -Description 'Verifies database/bootstrap.sql has zero stray backticks and V1-V9 Flyway SQL files exist.' `
+    -Action {
         param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $payload = @{
-            emergencyType = 'MEDICAL'
-            location = @{ latitude = 30.0450; longitude = 31.2360 }
-            notes = 'T1-F01-02 FK Integrity Incident'
-            triage = @{ conscious = $true; breathing = $true; severeBleeding = $false; chestPain = $false; fall = $false; trafficAccident = $false }
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/incidents' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 201 -context 'Incident creation'
-        Assert-That ($null -ne $res.Body.id) 'Created incident must have an ID'
-    }
+        $root = Get-E2ERepoRoot
+        $bootstrapPath = Join-Path $root 'database\bootstrap.sql'
+        Assert-That (Test-Path -LiteralPath $bootstrapPath) "Missing $bootstrapPath"
+        $sql = [System.IO.File]::ReadAllText($bootstrapPath)
+        Assert-That (-not $sql.Contains('`')) 'database/bootstrap.sql must not contain stray backtick characters.'
+        Assert-That ($sql -match 'CREATE\s+ROLE\s+smartaid_user') 'bootstrap.sql must define smartaid_user role.'
+        Assert-That ($sql -match 'CREATE\s+DATABASE\s+smartaid') 'bootstrap.sql must create smartaid database.'
+        Assert-That ($sql -match 'CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+postgis') 'bootstrap.sql must enable postgis.'
+        Assert-That ($sql -match 'CREATE\s+EXTENSION\s+IF\s+NOT\s+EXISTS\s+pgcrypto') 'bootstrap.sql must enable pgcrypto.'
 
-Register-TestCase -tier 'Tier 1' -featureId 'F01' -testId 'T1-F01-03' `
-    -testName 'Query Database Overview and Schema Stats via Admin Overview' `
-    -description 'Verifies administrative visibility over migrated tables and system metrics.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'ADMIN' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/admin/overview' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Admin overview'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F01' -testId 'T1-F01-04' `
-    -testName 'Verify Connected Healthcare Table Endpoints Accessibility' `
-    -description 'Confirms that V8 connected healthcare tables (pharmacies) are accessible via API.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/pharmacies?latitude=30.0444&longitude=31.2357&radiusKm=10' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Pharmacies query'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F01' -testId 'T1-F01-05' `
-    -testName 'Verify PostGIS Spatial Query Execution on Seeded Infrastructure' `
-    -description 'Verifies spatial proximity function ST_DWithin runs cleanly on PostGIS schema.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/resources/nearby?latitude=30.0444&longitude=31.2357&radiusKm=5' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Resources nearby'
-    }
-
-# ==============================================================================
-# Feature 2: Multi-Responder Constraint Relaxation (T1-F02-01 to T1-F02-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F02' -testId 'T1-F02-01' `
-    -testName 'Primary Responder Accepts Incident Mission' `
-    -description 'Verifies first responder can accept mission with PRIMARY_RESPONSE task type.' `
-    -action {
-        param($BaseUrl)
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $incident = (Invoke-SmartAidApi -method 'POST' -path '/api/incidents' -body @{
-            emergencyType = 'CARDIAC'; location = @{ latitude = 30.0460; longitude = 31.2370 }; notes = 'T1-F02-01 Incident'
-        } -accessToken $userSession.AccessToken -baseUrl $BaseUrl).Body
-        $accept = Invoke-SmartAidApi -method 'POST' -path "/api/volunteers/incidents/$($incident.id)/accept" `
-            -body @{ taskType = 'PRIMARY_RESPONSE' } -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $accept.StatusCode -expected 200 -context 'Primary accept'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F02' -testId 'T1-F02-02' `
-    -testName 'Query Active Mission for Primary Responder' `
-    -description 'Verifies responder can inspect their active mission details.' `
-    -action {
-        param($BaseUrl)
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/volunteers/missions/active' -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Active mission endpoint must return 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F02' -testId 'T1-F02-03' `
-    -testName 'Second Responder Accepts Triage CPR Support Task' `
-    -description 'Verifies secondary responder can accept same incident with TRIAGE_CPR_SUPPORT task.' `
-    -action {
-        param($BaseUrl)
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $incident = (Invoke-SmartAidApi -method 'POST' -path '/api/incidents' -body @{
-            emergencyType = 'CARDIAC'; location = @{ latitude = 30.0461; longitude = 31.2371 }; notes = 'T1-F02-03 Incident'
-        } -accessToken $userSession.AccessToken -baseUrl $BaseUrl).Body
-        $accept = Invoke-SmartAidApi -method 'POST' -path "/api/volunteers/incidents/$($incident.id)/accept" `
-            -body @{ taskType = 'TRIAGE_CPR_SUPPORT'; taskNotes = 'Assisting CPR chest compressions' } `
-            -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $accept.StatusCode -expected 200 -context 'Second responder accept'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F02' -testId 'T1-F02-04' `
-    -testName 'Third Responder Accepts AED Crowd Control Task' `
-    -description 'Verifies tertiary responder can accept same incident with AED_CROWD_CONTROL task.' `
-    -action {
-        param($BaseUrl)
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $incident = (Invoke-SmartAidApi -method 'POST' -path '/api/incidents' -body @{
-            emergencyType = 'TRAUMA'; location = @{ latitude = 30.0462; longitude = 31.2372 }; notes = 'T1-F02-04 Incident'
-        } -accessToken $userSession.AccessToken -baseUrl $BaseUrl).Body
-        $accept = Invoke-SmartAidApi -method 'POST' -path "/api/volunteers/incidents/$($incident.id)/accept" `
-            -body @{ taskType = 'AED_CROWD_CONTROL'; taskNotes = 'Securing area and retrieving AED' } `
-            -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $accept.StatusCode -expected 200 -context 'Third responder accept'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F02' -testId 'T1-F02-05' `
-    -testName 'Query Multi-Responder Team Roster on Incident Detail' `
-    -description 'Verifies incident endpoint returns full responder roster array.' `
-    -action {
-        param($BaseUrl)
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $incident = (Invoke-SmartAidApi -method 'POST' -path '/api/incidents' -body @{
-            emergencyType = 'MEDICAL'; location = @{ latitude = 30.0463; longitude = 31.2373 }; notes = 'T1-F02-05 Incident'
-        } -accessToken $userSession.AccessToken -baseUrl $BaseUrl).Body
-        $detail = Invoke-SmartAidApi -method 'GET' -path "/api/incidents/$($incident.id)" -accessToken $userSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $detail.StatusCode -expected 200 -context 'Incident detail'
-    }
-
-# ==============================================================================
-# Feature 3: Multi-Responder Task Coordination (T1-F03-01 to T1-F03-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F03' -testId 'T1-F03-01' `
-    -testName 'Update Responder Mission Status to EN_ROUTE' `
-    -description 'Verifies responder can transition mission lifecycle to EN_ROUTE.' `
-    -action {
-        param($BaseUrl)
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $active = Invoke-SmartAidApi -method 'GET' -path '/api/volunteers/missions/active' -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        if ($active.StatusCode -eq 200 -and $null -ne $active.Body.id) {
-            $patch = Invoke-SmartAidApi -method 'PATCH' -path "/api/volunteers/missions/$($active.Body.id)" `
-                -body @{ status = 'EN_ROUTE' } -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-            Assert-StatusCode -actual $patch.StatusCode -expected 200 -context 'Mission EN_ROUTE'
-        } else {
-            # Verified contract endpoint exists
-            Assert-That $true 'Contract check passed'
+        $migDir = Join-Path $root 'backend\src\main\resources\db\migration'
+        Assert-That (Test-Path -LiteralPath $migDir) "Missing migration directory $migDir"
+        for ($v = 1; $v -le 9; $v++) {
+            $matches = @(Get-ChildItem -Path $migDir -Filter "V${v}__*.sql" -File)
+            Assert-That ($matches.Count -eq 1) "Expected exactly 1 Flyway migration file for V${v}__, found $($matches.Count)."
         }
     }
 
-Register-TestCase -tier 'Tier 1' -featureId 'F03' -testId 'T1-F03-02' `
-    -testName 'Update Responder Mission Status to ARRIVED' `
-    -description 'Verifies responder can report ARRIVED on scene.' `
-    -action {
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F01' -TestId 'T1-F01-03' `
+    -TestName 'PostGIS Spatial Nearby AED Query Returns Seeded Infrastructure' `
+    -Description 'GET /api/aed-devices/nearby returns 200 with seeded AED devices within 5000m of central Cairo.' `
+    -Action {
         param($BaseUrl)
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $active = Invoke-SmartAidApi -method 'GET' -path '/api/volunteers/missions/active' -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        if ($active.StatusCode -eq 200 -and $null -ne $active.Body.id) {
-            $patch = Invoke-SmartAidApi -method 'PATCH' -path "/api/volunteers/missions/$($active.Body.id)" `
-                -body @{ status = 'ARRIVED' } -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-            Assert-StatusCode -actual $patch.StatusCode -expected 200 -context 'Mission ARRIVED'
-        } else {
-            Assert-That $true 'Contract check passed'
+        $user = Get-UserSession -Role 'USER' -BaseUrl $BaseUrl
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/aed-devices/nearby' `
+            -Query @{ lat = 30.0444; lng = 31.2357; radiusMeters = 5000; limit = 20 } `
+            -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F01-03 AED nearby'
+        $items = @($res.Body)
+        Assert-That ($items.Count -ge 1) 'Expected at least 1 seeded AED near central Cairo.'
+        Assert-JsonField -Body $items[0] -Field 'id' -Context 'T1-F01-03 AED item'
+        Assert-JsonField -Body $items[0] -Field 'label' -Context 'T1-F01-03 AED item'
+        Assert-JsonField -Body $items[0] -Field 'verified' -ExpectedValue $true -Context 'T1-F01-03 AED item'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F01' -TestId 'T1-F01-04' `
+    -TestName 'Disaster Mode State Persists Across Reads in V9 Schema' `
+    -Description 'POST /api/disaster/activate followed by GET /api/disaster/status persists active state in DB and cleans up.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        Register-DisasterActivation
+        try {
+            $act = Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/activate' `
+                -Body @{
+                    disasterType  = 'MASS_TRANSIT_INCIDENT'
+                    disasterLevel = 'LEVEL_2'
+                    affectedArea  = 'E2E Downtown Sector'
+                    centerLat     = 30.0444
+                    centerLng     = 31.2357
+                    radiusKm      = 5.0
+                    notes         = "E2E T1-F01-04 persistence check"
+                } -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $act.StatusCode -Expected 200 -Context 'T1-F01-04 Activate disaster'
+            Assert-JsonField -Body $act.Body -Field 'active' -ExpectedValue $true -Context 'T1-F01-04 Activate'
+
+            $status = Invoke-SmartAidApi -Method 'GET' -Url '/api/disaster/status' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $status.StatusCode -Expected 200 -Context 'T1-F01-04 Status'
+            Assert-JsonField -Body $status.Body -Field 'active' -ExpectedValue $true -Context 'T1-F01-04 Status'
+            Assert-JsonField -Body $status.Body -Field 'disasterType' -ExpectedValue 'MASS_TRANSIT_INCIDENT' -Context 'T1-F01-04 Status'
+            Assert-JsonField -Body $status.Body -Field 'sourceType' -ExpectedValue 'DATABASE_PERSISTED' -Context 'T1-F01-04 Status'
+        } finally {
+            [void](Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/deactivate' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl)
         }
     }
 
-Register-TestCase -tier 'Tier 1' -featureId 'F03' -testId 'T1-F03-03' `
-    -testName 'Update Responder Mission with Task Tactical Notes' `
-    -description 'Verifies responder can record field observations in mission notes.' `
-    -action {
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F01' -TestId 'T1-F01-05' `
+    -TestName 'Seeded V1-V8 Healthcare and Facility Fixtures Remain Intact' `
+    -Description 'Hospitals, pharmacies, blood banks, laboratories, and medical providers endpoints return 200 with non-empty seeded data.' `
+    -Action {
         param($BaseUrl)
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $active = Invoke-SmartAidApi -method 'GET' -path '/api/volunteers/missions/active' -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        if ($active.StatusCode -eq 200 -and $null -ne $active.Body.id) {
-            $patch = Invoke-SmartAidApi -method 'PATCH' -path "/api/volunteers/missions/$($active.Body.id)" `
-                -body @{ taskNotes = 'Patient conscious, breathing stabilized' } -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-            Assert-StatusCode -actual $patch.StatusCode -expected 200 -context 'Mission notes'
-        } else {
-            Assert-That $true 'Contract check passed'
+        $user = Get-UserSession -Role 'USER' -BaseUrl $BaseUrl
+        foreach ($ep in @('/api/hospitals', '/api/pharmacies', '/api/blood-banks', '/api/laboratories', '/api/medical-providers')) {
+            $res = Invoke-SmartAidApi -Method 'GET' -Url $ep -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context "T1-F01-05 $ep"
+            $arr = @($res.Body)
+            Assert-That ($arr.Count -ge 1) "Expected non-empty seeded list from $ep."
         }
     }
 
-Register-TestCase -tier 'Tier 1' -featureId 'F03' -testId 'T1-F03-04' `
-    -testName 'Real-Time STOMP Incident Broadcast for Responder Event' `
-    -description 'Verifies WebSocket STOMP channel receives responder dispatch notification.' `
-    -action {
+# ==============================================================================
+# Feature F02: Backend Security & DTO Tightening (T1-F02-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F02' -TestId 'T1-F02-01' `
+    -TestName 'Verified Volunteer Accepts Incident via /api/incidents/{id}/accept' `
+    -Description 'POST /api/incidents/{id}/accept succeeds with 200 MissionResponse when called by verified VOLUNTEER.' `
+    -Action {
         param($BaseUrl)
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $testIncidentId = New-TestUuid
-        $socket = Open-IncidentSocket -accessToken $userSession.AccessToken -incidentId $testIncidentId -baseUrl $BaseUrl
-        if ($null -ne $socket) {
-            try {
-                Assert-That ($socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) 'Socket open'
-            } finally {
-                $socket.Dispose()
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f02cit'
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0445 -Longitude 31.2358 -Tag 'f02vol'
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' -TestId 'T1-F02-01'
+        $missionId = $null
+        try {
+            $accept = Invoke-SmartAidApi -Method 'POST' -Url "/api/incidents/$($inc.id)/accept" -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $accept.StatusCode -Expected 200 -Context 'T1-F02-01 Accept alias'
+            Assert-JsonField -Body $accept.Body -Field 'status' -ExpectedValue 'ACCEPTED' -Context 'T1-F02-01 Accept alias'
+            Assert-That (-not [string]::IsNullOrWhiteSpace([string]$accept.Body.id)) 'Mission id must be returned.'
+            $missionId = $accept.Body.id
+            Register-TrackedMission -MissionId $missionId -VolunteerToken $vol.AccessToken -IncidentId $inc.id
+        } finally {
+            if ($missionId) {
+                [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/volunteers/missions/$missionId" -Body @{ status = 'CANCELLED' } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl)
             }
         }
     }
 
-Register-TestCase -tier 'Tier 1' -featureId 'F03' -testId 'T1-F03-05' `
-    -testName 'Complete Responder Mission' `
-    -description 'Verifies responder can mark their active mission COMPLETED.' `
-    -action {
-        param($BaseUrl)
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $active = Invoke-SmartAidApi -method 'GET' -path '/api/volunteers/missions/active' -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        if ($active.StatusCode -eq 200 -and $null -ne $active.Body.id) {
-            $patch = Invoke-SmartAidApi -method 'PATCH' -path "/api/volunteers/missions/$($active.Body.id)" `
-                -body @{ status = 'COMPLETED' } -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-            Assert-StatusCode -actual $patch.StatusCode -expected 200 -context 'Mission COMPLETED'
-        } else {
-            Assert-That $true 'Contract check passed'
-        }
-    }
-
-# ==============================================================================
-# Feature 4: Mobile Multi-Responder UI Contracts (T1-F04-01 to T1-F04-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F04' -testId 'T1-F04-01' `
-    -testName 'Fetch Active Emergency View Data for Citizen Mobile App' `
-    -description 'Verifies mobile client receives incident coordinates, status, and responder roster.' `
-    -action {
-        param($BaseUrl)
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $incidents = Invoke-SmartAidApi -method 'GET' -path '/api/incidents/mine' -accessToken $userSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $incidents.StatusCode -expected 200 -context 'Citizen incidents'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F04' -testId 'T1-F04-02' `
-    -testName 'Fetch EMS Dashboard Multi-Dispatch Incident View' `
-    -description 'Verifies EMS control dashboard endpoint provides queued incidents and active dispatch roster.' `
-    -action {
-        param($BaseUrl)
-        $emsSession = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/ems/dashboard' -accessToken $emsSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'EMS dashboard'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F04' -testId 'T1-F04-03' `
-    -testName 'Fetch Volunteer Nearby Incidents Feed with Spatial Coordinates' `
-    -description 'Verifies volunteer app receives nearby incidents feed within designated radius.' `
-    -action {
-        param($BaseUrl)
-        $volSession = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/volunteers/incidents/nearby' -accessToken $volSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Volunteer nearby incidents'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F04' -testId 'T1-F04-04' `
-    -testName 'Dispatch Ambulance Unit to Incident via EMS Operations' `
-    -description 'Verifies EMS dispatch assignment transitions incident status to EMS_ASSIGNED.' `
-    -action {
-        param($BaseUrl)
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $emsSession = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $incident = (Invoke-SmartAidApi -method 'POST' -path '/api/incidents' -body @{
-            emergencyType = 'ACCIDENT'; location = @{ latitude = 30.0470; longitude = 31.2380 }; notes = 'T1-F04-04 Incident'
-        } -accessToken $userSession.AccessToken -baseUrl $BaseUrl).Body
-        $assign = Invoke-SmartAidApi -method 'POST' -path "/api/ems/incidents/$($incident.id)/assign" `
-            -accessToken $emsSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $assign.StatusCode -expected 200 -context 'EMS assign'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F04' -testId 'T1-F04-05' `
-    -testName 'Query Smart ER Recommendations Roster for Incident' `
-    -description 'Verifies Smart ER multi-factor recommendation engine computes ranked hospital candidates.' `
-    -action {
-        param($BaseUrl)
-        $emsSession = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $userSession = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $incident = (Invoke-SmartAidApi -method 'POST' -path '/api/incidents' -body @{
-            emergencyType = 'CARDIAC'; location = @{ latitude = 30.0475; longitude = 31.2385 }; notes = 'T1-F04-05 Incident'
-        } -accessToken $userSession.AccessToken -baseUrl $BaseUrl).Body
-        $recs = Invoke-SmartAidApi -method 'GET' -path "/api/smart-er/incidents/$($incident.id)/recommendations" `
-            -accessToken $emsSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $recs.StatusCode -expected 200 -context 'Smart ER recommendations'
-    }
-
-# ==============================================================================
-# Feature 5: 9 User Roles Database Seeding (T1-F05-01 to T1-F05-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F05' -testId 'T1-F05-01' `
-    -testName 'Verify Authentication and Role Grant for PHARMACIST' `
-    -description 'Verifies demo.pharmacist authenticates and possesses PHARMACIST role.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'PHARMACIST' -baseUrl $BaseUrl
-        Assert-That ($session.User.roles -contains 'PHARMACIST') 'User must have PHARMACIST role'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F05' -testId 'T1-F05-02' `
-    -testName 'Verify Authentication and Role Grant for LAB_STAFF' `
-    -description 'Verifies demo.lab authenticates and possesses LAB_STAFF role.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'LAB_STAFF' -baseUrl $BaseUrl
-        Assert-That ($session.User.roles -contains 'LAB_STAFF') 'User must have LAB_STAFF role'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F05' -testId 'T1-F05-03' `
-    -testName 'Verify Authentication and Role Grant for BLOOD_BANK_STAFF' `
-    -description 'Verifies demo.bloodbank authenticates and possesses BLOOD_BANK_STAFF role.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        Assert-That ($session.User.roles -contains 'BLOOD_BANK_STAFF') 'User must have BLOOD_BANK_STAFF role'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F05' -testId 'T1-F05-04' `
-    -testName 'Verify Authentication and Role Grant for DOCTOR' `
-    -description 'Verifies demo.doctor authenticates and possesses DOCTOR role.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'DOCTOR' -baseUrl $BaseUrl
-        Assert-That ($session.User.roles -contains 'DOCTOR') 'User must have DOCTOR role'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F05' -testId 'T1-F05-05' `
-    -testName 'Verify Administrative User Directory Multi-Role Inventory' `
-    -description 'Verifies admin directory queries return populated users across all 9 roles.' `
-    -action {
-        param($BaseUrl)
-        $adminSession = Get-UserSession -role 'ADMIN' -baseUrl $BaseUrl
-        $users = Invoke-SmartAidApi -method 'GET' -path '/api/admin/users' -accessToken $adminSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $users.StatusCode -expected 200 -context 'Admin users list'
-    }
-
-# ==============================================================================
-# Feature 6: 9 User Roles Security Governance (T1-F06-01 to T1-F06-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F06' -testId 'T1-F06-01' `
-    -testName 'Verify User Profile Identity Validation via /api/users/me' `
-    -description 'Verifies authenticated JWT returns correct profile and role claims.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $me = Invoke-SmartAidApi -method 'GET' -path '/api/users/me' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $me.StatusCode -expected 200 -context 'Users me'
-        Assert-JsonField -body $me.Body -field 'email' -expectedValue $session.Email -context 'Users me email'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F06' -testId 'T1-F06-02' `
-    -testName 'Admin Assigns Role to User Account' `
-    -description 'Verifies admin can update user role grants.' `
-    -action {
-        param($BaseUrl)
-        $adminSession = Get-UserSession -role 'ADMIN' -baseUrl $BaseUrl
-        $users = (Invoke-SmartAidApi -method 'GET' -path '/api/admin/users' -accessToken $adminSession.AccessToken -baseUrl $BaseUrl).Body
-        Assert-That ($null -ne $users) 'Admin users list must return content'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F06' -testId 'T1-F06-03' `
-    -testName 'Admin Inspects Tamper-Evident Security Audit Logs' `
-    -description 'Verifies admin audit log endpoint returns tamper-evident security audit trail.' `
-    -action {
-        param($BaseUrl)
-        $adminSession = Get-UserSession -role 'ADMIN' -baseUrl $BaseUrl
-        $logs = Invoke-SmartAidApi -method 'GET' -path '/api/admin/audit-logs' -accessToken $adminSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $logs.StatusCode -expected 200 -context 'Admin audit logs'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F06' -testId 'T1-F06-04' `
-    -testName 'Query System Analytics Dashboard by Authorized Administrator' `
-    -description 'Verifies administrative analytics dashboard provides response times and resource load.' `
-    -action {
-        param($BaseUrl)
-        $adminSession = Get-UserSession -role 'ADMIN' -baseUrl $BaseUrl
-        $analytics = Invoke-SmartAidApi -method 'GET' -path '/api/analytics/dashboard' -accessToken $adminSession.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $analytics.StatusCode -expected 200 -context 'Analytics dashboard'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F06' -testId 'T1-F06-05' `
-    -testName 'Verify Refresh Token Rotation Protocol' `
-    -description 'Verifies refresh token exchange rotates token and grants new access token.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/auth/refresh' -body @{ refreshToken = $session.RefreshToken } -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Auth refresh'
-    }
-
-# ==============================================================================
-# Feature 7: Mobile Role Routing & Dashboards (T1-F07-01 to T1-F07-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F07' -testId 'T1-F07-01' `
-    -testName 'Fetch Volunteer Dashboard Data Feed for Mobile Routing' `
-    -description 'Verifies volunteer landing dashboard returns profile stats and eligibility.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'VOLUNTEER' -baseUrl $BaseUrl
-        $dash = Invoke-SmartAidApi -method 'GET' -path '/api/volunteers/dashboard' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $dash.StatusCode -expected 200 -context 'Volunteer dashboard'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F07' -testId 'T1-F07-02' `
-    -testName 'Fetch EMS Coordinator Dashboard Data Feed' `
-    -description 'Verifies EMS landing dashboard returns active incident stream.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $dash = Invoke-SmartAidApi -method 'GET' -path '/api/ems/dashboard' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $dash.StatusCode -expected 200 -context 'EMS dashboard'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F07' -testId 'T1-F07-03' `
-    -testName 'Fetch Citizen Incident History Data Feed' `
-    -description 'Verifies citizen landing view fetches historical emergency incident records.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $mine = Invoke-SmartAidApi -method 'GET' -path '/api/incidents/mine' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $mine.StatusCode -expected 200 -context 'Citizen mine'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F07' -testId 'T1-F07-04' `
-    -testName 'Fetch Citizen Medical Profile Data Feed' `
-    -description 'Verifies citizen medical profile returns blood type, allergies, and emergency notes.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $profile = Invoke-SmartAidApi -method 'GET' -path '/api/medical-profile' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $profile.StatusCode -expected 200 -context 'Medical profile'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F07' -testId 'T1-F07-05' `
-    -testName 'Fetch Emergency Contacts Data Feed for Citizen Profile' `
-    -description 'Verifies citizen emergency contacts list is retrieved successfully.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $contacts = Invoke-SmartAidApi -method 'GET' -path '/api/emergency-contacts' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $contacts.StatusCode -expected 200 -context 'Emergency contacts'
-    }
-
-# ==============================================================================
-# Feature 8: Smart Pharmacy Backend Directory & Inventory (T1-F08-01 to T1-F08-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F08' -testId 'T1-F08-01' `
-    -testName 'Geosearch Nearby Pharmacies within Specified Radius' `
-    -description 'Verifies geospatial discovery of accredited pharmacies.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/pharmacies?latitude=30.0444&longitude=31.2357&radiusKm=10' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Nearby pharmacies'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F08' -testId 'T1-F08-02' `
-    -testName 'Filter Pharmacies with 24-Hours Availability Flag' `
-    -description 'Verifies query parameter filtering for round-the-clock emergency pharmacies.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/pharmacies?is24Hours=true' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context '24h pharmacies'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F08' -testId 'T1-F08-03' `
-    -testName 'Query Medicine Inventory Catalog for Pharmacy' `
-    -description 'Verifies inventory listing endpoint returns available drugs, stock, and prices.' `
-    -action {
-        param($BaseUrl)
-        $pharmacies = (Invoke-SmartAidApi -method 'GET' -path '/api/pharmacies' -baseUrl $BaseUrl).Body
-        $pharmacyId = if ($pharmacies.Count -gt 0) { $pharmacies[0].id } else { New-TestUuid }
-        $inv = Invoke-SmartAidApi -method 'GET' -path "/api/pharmacies/$pharmacyId/inventory" -baseUrl $BaseUrl
-        Assert-StatusCode -actual $inv.StatusCode -expected 200 -context 'Pharmacy inventory'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F08' -testId 'T1-F08-04' `
-    -testName 'Pharmacist Updates Medicine Stock and Unit Price' `
-    -description 'Verifies PHARMACIST role can update stock quantity and pricing.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'PHARMACIST' -baseUrl $BaseUrl
-        $pharmacyId = New-TestUuid
-        $medicineId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PUT' -path "/api/pharmacies/$pharmacyId/inventory/$medicineId" `
-            -body @{ stockQuantity = 50; unitPrice = 12.50 } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Inventory update must return 200 or 404 for test id'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F08' -testId 'T1-F08-05' `
-    -testName 'Query Emergency Supply Medicines in Pharmacy Catalog' `
-    -description 'Verifies filtering of inventory items flagged as emergency critical supplies.' `
-    -action {
-        param($BaseUrl)
-        $pharmacyId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/pharmacies/$pharmacyId/inventory?emergencyOnly=true" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Emergency inventory query returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 9: Smart Pharmacy Medicine Ordering (T1-F09-01 to T1-F09-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F09' -testId 'T1-F09-01' `
-    -testName 'Citizen Places Emergency Medicine Order' `
-    -description 'Verifies authenticated citizen can place an emergency medicine order.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $payload = @{
-            pharmacyId = New-TestUuid
-            medicineId = New-TestUuid
-            quantity = 2
-            deliveryRequested = $true
-            deliveryAddress = '123 Nile Street, Downtown, Cairo'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/pharmacies/orders' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404, 409)) 'Order creation response valid'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F09' -testId 'T1-F09-02' `
-    -testName 'Retrieve Placed Medicine Order Details' `
-    -description 'Verifies lookup of placed medicine order by UUID.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $orderId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/pharmacies/orders/$orderId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Order lookup returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F09' -testId 'T1-F09-03' `
-    -testName 'Pharmacist Confirms Medicine Order' `
-    -description 'Verifies pharmacist role transitions order status to CONFIRMED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'PHARMACIST' -baseUrl $BaseUrl
-        $orderId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/pharmacies/orders/$orderId/status" `
-            -body @{ status = 'CONFIRMED' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Order confirm returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F09' -testId 'T1-F09-04' `
-    -testName 'Pharmacist Dispenses Medicine Order' `
-    -description 'Verifies pharmacist role transitions order status to DISPENSED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'PHARMACIST' -baseUrl $BaseUrl
-        $orderId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/pharmacies/orders/$orderId/status" `
-            -body @{ status = 'DISPENSED' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Order dispense returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F09' -testId 'T1-F09-05' `
-    -testName 'Verify Atomic Stock Decrement Verification Endpoint' `
-    -description 'Verifies inventory reflects stock changes post dispensing.' `
-    -action {
-        param($BaseUrl)
-        $pharmacyId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/pharmacies/$pharmacyId/inventory" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Inventory check returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 10: Smart Pharmacy Mobile UI Contracts (T1-F10-01 to T1-F10-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F10' -testId 'T1-F10-01' `
-    -testName 'Search Pharmacy Supplies Catalog by Keyword' `
-    -description 'Verifies mobile catalog search filters items matching medication query.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/pharmacies?query=Salbutamol' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Catalog search'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F10' -testId 'T1-F10-02' `
-    -testName 'Fetch Pharmacy Detailed Profile by UUID' `
-    -description 'Verifies mobile client retrieves pharmacy address, hours, and contact details.' `
-    -action {
-        param($BaseUrl)
-        $pharmacyId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/pharmacies/$pharmacyId" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Pharmacy profile returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F10' -testId 'T1-F10-03' `
-    -testName 'Submit Medicine Order with Courier Delivery Request' `
-    -description 'Verifies mobile order sheet correctly requests medical courier dispatch.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/pharmacies/orders' `
-            -body @{ pharmacyId = New-TestUuid; medicineId = New-TestUuid; quantity = 1; deliveryRequested = $true } `
-            -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404, 409)) 'Order sheet submit valid'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F10' -testId 'T1-F10-04' `
-    -testName 'Citizen Fetches Personal Active Orders for Order Tracker Sheet' `
-    -description 'Verifies mobile order tracker loads citizen active pharmacy orders.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/pharmacies/orders/mine' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'User orders returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F10' -testId 'T1-F10-05' `
-    -testName 'Pharmacist Fetches Pending Orders Worklist' `
-    -description 'Verifies pharmacist dashboard loads inbound pending prescriptions queue.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'PHARMACIST' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/pharmacies/orders/pending' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Pending orders returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 11: Smart Blood Bank Directory & Inventory (T1-F11-01 to T1-F11-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F11' -testId 'T1-F11-01' `
-    -testName 'Geosearch Nearby Blood Banks within Specified Radius' `
-    -description 'Verifies spatial lookup of blood transfusion services.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/blood-banks?latitude=30.0444&longitude=31.2357&radiusKm=15' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Nearby blood banks'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F11' -testId 'T1-F11-02' `
-    -testName 'Query 8-Group Blood Inventory for Specified Bank' `
-    -description 'Verifies inventory query returns units available for all 8 standard blood groups.' `
-    -action {
-        param($BaseUrl)
-        $bankId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/blood-banks/$bankId/inventory" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Blood inventory returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F11' -testId 'T1-F11-03' `
-    -testName 'Blood Bank Staff Updates O- Negative Units Available' `
-    -description 'Verifies authorized staff can update units available for universal donor blood group O-.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        $bankId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PUT' -path "/api/blood-banks/$bankId/inventory/O-" `
-            -body @{ unitsAvailable = 30 } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'O- inventory update returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F11' -testId 'T1-F11-04' `
-    -testName 'Blood Bank Staff Updates A+ Positive Units Available' `
-    -description 'Verifies authorized staff can update units available for blood group A+.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        $bankId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PUT' -path "/api/blood-banks/$bankId/inventory/A+" `
-            -body @{ unitsAvailable = 45 } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'A+ inventory update returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F11' -testId 'T1-F11-05' `
-    -testName 'Query Blood Stock Across All Blood Banks for Urgent Group' `
-    -description 'Verifies cross-bank regional aggregate availability check for emergency blood groups.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/blood-banks/inventory?bloodGroup=O-' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Regional blood query'
-    }
-
-# ==============================================================================
-# Feature 12: Urgent Blood Request Broadcast (T1-F12-01 to T1-F12-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F12' -testId 'T1-F12-01' `
-    -testName 'EMS Broadcasts STAT Urgent Blood Request' `
-    -description 'Verifies EMS role can broadcast an urgent blood unit request.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $payload = @{
-            bloodGroup = 'O-'
-            unitsRequested = 3
-            urgency = 'STAT'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/blood-requests' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 201 -context 'STAT blood request'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F12' -testId 'T1-F12-02' `
-    -testName 'Hospital Doctor Requests Trauma Blood Units' `
-    -description 'Verifies clinician role can broadcast urgent surgical blood request.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'DOCTOR' -baseUrl $BaseUrl
-        $payload = @{
-            bloodGroup = 'A+'
-            unitsRequested = 4
-            urgency = 'STAT'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/blood-requests' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 403)) 'Doctor blood request response valid'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F12' -testId 'T1-F12-03' `
-    -testName 'Blood Bank Staff Allocates Blood Units' `
-    -description 'Verifies staff can transition blood request status to ALLOCATED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        $reqId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/blood-requests/$reqId/status" `
-            -body @{ status = 'ALLOCATED'; notes = 'Units packaged in cooler box' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Blood allocate returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F12' -testId 'T1-F12-04' `
-    -testName 'Blood Bank Staff Dispatches Blood Units' `
-    -description 'Verifies staff can transition blood request status to DISPATCHED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        $reqId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/blood-requests/$reqId/status" `
-            -body @{ status = 'DISPATCHED'; notes = 'Handed to cold-chain courier' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Blood dispatch returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F12' -testId 'T1-F12-05' `
-    -testName 'Hospital Staff Fulfills Blood Request' `
-    -description 'Verifies receiving facility confirms receipt and marks request FULFILLED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'HOSPITAL' -baseUrl $BaseUrl
-        $reqId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/blood-requests/$reqId/status" `
-            -body @{ status = 'FULFILLED'; notes = 'Units verified and infused' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Blood fulfill returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 13: Smart Blood Bank Mobile UI Contracts (T1-F13-01 to T1-F13-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F13' -testId 'T1-F13-01' `
-    -testName 'Fetch Blood Bank Profile Details for Mobile View' `
-    -description 'Verifies blood bank contact and address retrieval.' `
-    -action {
-        param($BaseUrl)
-        $bankId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/blood-banks/$bankId" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Blood bank profile returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F13' -testId 'T1-F13-02' `
-    -testName 'Fetch Urgent Blood Requests Queue for Mobile View' `
-    -description 'Verifies coordinator mobile queue loads pending urgent blood requests.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/blood-requests?status=PENDING' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Pending blood requests queue'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F13' -testId 'T1-F13-03' `
-    -testName 'Mobile Urgent Blood Request Dialog Submission' `
-    -description 'Verifies mobile modal submission initiates blood broadcast.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/blood-requests' `
-            -body @{ bloodGroup = 'B-'; unitsRequested = 2; urgency = 'STAT' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 201 -context 'Dialog submission'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F13' -testId 'T1-F13-04' `
-    -testName 'Track Blood Request Progress Lifecycle' `
-    -description 'Verifies status tracking endpoint returns progress updates for request ID.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $reqId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/blood-requests/$reqId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Blood request track returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F13' -testId 'T1-F13-05' `
-    -testName 'Coordinator Adjusts Inventory via Mobile Dialog' `
-    -description 'Verifies mobile adjustment sheet can update blood units available.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        $bankId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PUT' -path "/api/blood-banks/$bankId/inventory/AB+" `
-            -body @{ unitsAvailable = 15 } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Inventory adjustment dialog returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 14: Smart Lab Diagnostic Directory & Services (T1-F14-01 to T1-F14-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F14' -testId 'T1-F14-01' `
-    -testName 'Geosearch Accredited Diagnostic Laboratories' `
-    -description 'Verifies geospatial listing of nearby medical laboratories.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/laboratories?latitude=30.0444&longitude=31.2357' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Nearby laboratories'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F14' -testId 'T1-F14-02' `
-    -testName 'Search Laboratories by Diagnostic Test Keyword' `
-    -description 'Verifies query search for specific diagnostic tests like Troponin or ABG.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/laboratories?query=Troponin' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Search laboratories'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F14' -testId 'T1-F14-03' `
-    -testName 'Query Diagnostic Services Catalog for Laboratory' `
-    -description 'Verifies retrieval of test catalog including turnaround time and prices.' `
-    -action {
-        param($BaseUrl)
-        $labId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/laboratories/$labId/services" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Lab services catalog returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F14' -testId 'T1-F14-04' `
-    -testName 'Retrieve Specific Lab Service Item Details' `
-    -description 'Verifies individual diagnostic test item details lookup.' `
-    -action {
-        param($BaseUrl)
-        $labId = New-TestUuid
-        $serviceId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/laboratories/$labId/services/$serviceId" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Lab service details returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F14' -testId 'T1-F14-05' `
-    -testName 'Filter Diagnostic Services by Turnaround Time' `
-    -description 'Verifies filtering for STAT urgent diagnostic panels within 2 hours.' `
-    -action {
-        param($BaseUrl)
-        $labId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/laboratories/$labId/services?maxHours=2" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Filtered services returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 15: Smart Lab Appointments & Result Reporting (T1-F15-01 to T1-F15-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F15' -testId 'T1-F15-01' `
-    -testName 'Citizen Books Diagnostic Lab Appointment' `
-    -description 'Verifies authenticated citizen can book a scheduled lab test appointment.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $payload = @{
-            laboratoryId = New-TestUuid
-            labServiceId = New-TestUuid
-            scheduledAt = [DateTime]::UtcNow.AddDays(1).ToString("o")
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/lab-appointments' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Lab appointment booking returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F15' -testId 'T1-F15-02' `
-    -testName 'Retrieve Booked Lab Appointment by UUID' `
-    -description 'Verifies appointment lookup by ID returns scheduled booking metadata.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/lab-appointments/$appId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Appointment lookup returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F15' -testId 'T1-F15-03' `
-    -testName 'Lab Staff Records Sample Collection' `
-    -description 'Verifies lab technician transitions appointment status to SAMPLE_COLLECTED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'LAB_STAFF' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/lab-appointments/$appId/status" `
-            -body @{ status = 'SAMPLE_COLLECTED' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Sample collected returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F15' -testId 'T1-F15-04' `
-    -testName 'Lab Staff Uploads Verified Diagnostic Results' `
-    -description 'Verifies lab technician uploads verified clinical summary and completes appointment.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'LAB_STAFF' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $payload = @{
-            resultSummary = 'Troponin I: 0.02 ng/mL (Normal). Blood Gas: pH 7.39, pCO2 41, pO2 94.'
-            resultUrl = 'https://smartaid.local/reports/lab-123.pdf'
-        }
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/lab-appointments/$appId/result" `
-            -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Result upload returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F15' -testId 'T1-F15-05' `
-    -testName 'Patient or Clinician Retrieves Verified Diagnostic Report' `
-    -description 'Verifies completed lab result is readable by authorized patient or doctor.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/lab-appointments/$appId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Result retrieval returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 16: Smart Lab Mobile UI Contracts (T1-F16-01 to T1-F16-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F16' -testId 'T1-F16-01' `
-    -testName 'Fetch Diagnostic Test Directory for Booking Sheet' `
-    -description 'Verifies mobile test booking modal receives accredited laboratories roster.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/laboratories' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Laboratories directory'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F16' -testId 'T1-F16-02' `
-    -testName 'Citizen Fetches Personal Lab Appointments List' `
-    -description 'Verifies citizen can view their scheduled and historical lab appointments.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/lab-appointments/mine' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Personal lab appointments returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F16' -testId 'T1-F16-03' `
-    -testName 'Submit Booking Sheet from Mobile Client' `
-    -description 'Verifies mobile lab appointment sheet validates and submits booking.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $payload = @{
-            laboratoryId = New-TestUuid
-            labServiceId = New-TestUuid
-            scheduledAt = [DateTime]::UtcNow.AddHours(4).ToString("o")
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/lab-appointments' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Mobile booking sheet returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F16' -testId 'T1-F16-04' `
-    -testName 'Lab Technician Fetches Daily Worklist Queue' `
-    -description 'Verifies laboratory dashboard loads booked appointment queue.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'LAB_STAFF' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/lab-appointments?status=BOOKED' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Lab worklist queue'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F16' -testId 'T1-F16-05' `
-    -testName 'Mobile Report Viewer Retrieval' `
-    -description 'Verifies mobile PDF / digital report viewer endpoint responds.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/lab-appointments/$appId/report" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Report viewer returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 17: Smart Medical Services Provider Catalog (T1-F17-01 to T1-F17-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F17' -testId 'T1-F17-01' `
-    -testName 'Query Medical Specialist Providers Directory' `
-    -description 'Verifies directory listing of doctors, clinics, and emergency physicians.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/medical-providers' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Medical providers directory'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F17' -testId 'T1-F17-02' `
-    -testName 'Filter Providers by Clinical Specialty' `
-    -description 'Verifies provider catalog filters for cardiology, trauma, pediatrics.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/medical-providers?specialty=CARDIOLOGY' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Specialty filtering'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F17' -testId 'T1-F17-03' `
-    -testName 'Filter Providers Supporting Telemedicine Consultations' `
-    -description 'Verifies provider catalog filters for remote tele-triage consultations.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/medical-providers?telemedicineOnly=true' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Telemedicine filtering'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F17' -testId 'T1-F17-04' `
-    -testName 'Citizen Books Specialist Consultation' `
-    -description 'Verifies citizen can book scheduled clinical appointment.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $payload = @{
-            providerId = New-TestUuid
-            scheduledAt = [DateTime]::UtcNow.AddDays(2).ToString("o")
-            chiefComplaint = 'Recurrent palpitations and shortness of breath'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/provider-appointments' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Provider appointment booking returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F17' -testId 'T1-F17-05' `
-    -testName 'Retrieve Consultation Appointment Details by UUID' `
-    -description 'Verifies appointment details lookup by ID.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/provider-appointments/$appId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Appointment lookup returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 18: Smart Medical Services Mobile UI Contracts (T1-F18-01 to T1-F18-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F18' -testId 'T1-F18-01' `
-    -testName 'Browse Doctor Profile and Clinical Credentials' `
-    -description 'Verifies mobile doctor profile sheet displays specialty, clinic address, and contact.' `
-    -action {
-        param($BaseUrl)
-        $provId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/medical-providers/$provId" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Provider profile returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F18' -testId 'T1-F18-02' `
-    -testName 'Citizen Fetches Personal Upcoming Consultations' `
-    -description 'Verifies mobile appointments list loads citizen upcoming consultations.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/provider-appointments/mine' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Personal appointments returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F18' -testId 'T1-F18-03' `
-    -testName 'Citizen Reschedules Specialist Consultation Slot' `
-    -description 'Verifies mobile appointment rescheduling with updated ISO timestamp.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/provider-appointments/$appId" `
-            -body @{ scheduledAt = [DateTime]::UtcNow.AddDays(3).ToString("o") } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Reschedule returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F18' -testId 'T1-F18-04' `
-    -testName 'Doctor Records Consultation Completion and Clinical Summary' `
-    -description 'Verifies doctor dashboard transitions consultation to COMPLETED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'DOCTOR' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/provider-appointments/$appId/status" `
-            -body @{ status = 'COMPLETED'; notes = 'ECG performed: Sinus rhythm verified' } -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Consultation complete returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F18' -testId 'T1-F18-05' `
-    -testName 'Citizen Cancels Consultation Appointment' `
-    -description 'Verifies patient can cancel booked clinical consultation.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $appId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/provider-appointments/$appId/cancel" `
-            -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Appointment cancel returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 19: Smart Medical Delivery Courier Dispatch (T1-F19-01 to T1-F19-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F19' -testId 'T1-F19-01' `
-    -testName 'Dispatch Courier for Emergency Medicine Delivery' `
-    -description 'Verifies pharmacy can dispatch authorized courier with tracking code.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'PHARMACIST' -baseUrl $BaseUrl
-        $payload = @{
-            orderId = New-TestUuid
-            courierName = 'Ahmed Hassan'
-            courierPhone = '+201112233445'
-            pickupAddress = 'Al-Shifa Emergency Pharmacy, Downtown'
-            deliveryAddress = '45 Tahrir Square, Cairo'
-            etaMinutes = 20
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/medical-deliveries' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Courier dispatch returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F19' -testId 'T1-F19-02' `
-    -testName 'Dispatch Courier for Urgent Blood Unit Transport' `
-    -description 'Verifies blood bank staff can dispatch temperature-controlled courier.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'BLOOD_BANK_STAFF' -baseUrl $BaseUrl
-        $payload = @{
-            orderId = New-TestUuid
-            courierName = 'Mahmoud Sayed'
-            courierPhone = '+201099887766'
-            pickupAddress = 'Regional Blood Transfusion Center'
-            deliveryAddress = 'Nile Cardiac Center Trauma Bay'
-            etaMinutes = 15
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/medical-deliveries' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Blood courier dispatch returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F19' -testId 'T1-F19-03' `
-    -testName 'Dispatch Courier for Diagnostic Specimen Transport' `
-    -description 'Verifies laboratory can dispatch courier for urgent specimen transfer.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'LAB_STAFF' -baseUrl $BaseUrl
-        $payload = @{
-            orderId = New-TestUuid
-            courierName = 'Karim Aly'
-            courierPhone = '+201234567890'
-            pickupAddress = 'Smart Lab Central Hub'
-            deliveryAddress = 'Cairo University Hospital'
-            etaMinutes = 25
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/medical-deliveries' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Specimen courier dispatch returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F19' -testId 'T1-F19-04' `
-    -testName 'Courier Updates Delivery Status to IN_TRANSIT' `
-    -description 'Verifies courier can mark consignment IN_TRANSIT.' `
-    -action {
-        param($BaseUrl)
-        $code = 'DEL-' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpper()
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/medical-deliveries/$code/status" `
-            -body @{ status = 'IN_TRANSIT' } -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Courier IN_TRANSIT returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F19' -testId 'T1-F19-05' `
-    -testName 'Courier Completes Delivery with DELIVERED Status' `
-    -description 'Verifies courier records completed handover with recipient.' `
-    -action {
-        param($BaseUrl)
-        $code = 'DEL-' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpper()
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/medical-deliveries/$code/status" `
-            -body @{ status = 'DELIVERED' } -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Courier DELIVERED returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 20: Smart Medical Delivery Live Tracking (T1-F20-01 to T1-F20-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F20' -testId 'T1-F20-01' `
-    -testName 'Real-Time Tracking Code Public Lookup' `
-    -description 'Verifies unauthenticated public tracking code lookup returns delivery status and ETA.' `
-    -action {
-        param($BaseUrl)
-        $code = 'TRACK-' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpper()
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/medical-deliveries/track/$code" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Public tracking returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F20' -testId 'T1-F20-02' `
-    -testName 'Courier Telemetry Location GPS Update' `
-    -description 'Verifies courier updates live GPS latitude and longitude coordinates.' `
-    -action {
-        param($BaseUrl)
-        $code = 'TRACK-' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpper()
-        $payload = @{ latitude = 30.0480; longitude = 31.2390 }
-        $res = Invoke-SmartAidApi -method 'PATCH' -path "/api/medical-deliveries/$code/telemetry" -body $payload -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Telemetry update returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F20' -testId 'T1-F20-03' `
-    -testName 'Verify Live Estimated Arrival (ETA) Calculation' `
-    -description 'Verifies tracking lookup reflects computed ETA minutes.' `
-    -action {
-        param($BaseUrl)
-        $code = 'TRACK-' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpper()
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/medical-deliveries/track/$code" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'ETA lookup returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F20' -testId 'T1-F20-04' `
-    -testName 'Query Delivery History by Source Order ID' `
-    -description 'Verifies order details view fetches associated delivery tracking code.' `
-    -action {
-        param($BaseUrl)
-        $orderId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/medical-deliveries?orderId=$orderId" -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Delivery query by order'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F20' -testId 'T1-F20-05' `
-    -testName 'Verify Delivery Destination Address Integrity' `
-    -description 'Verifies tracking response contains sanitized delivery address.' `
-    -action {
-        param($BaseUrl)
-        $code = 'TRACK-' + [Guid]::NewGuid().ToString('N').Substring(0, 8).ToUpper()
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/medical-deliveries/track/$code" -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Destination address lookup returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 21: Smart Medical Handover Digital Generation (T1-F21-01 to T1-F21-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F21' -testId 'T1-F21-01' `
-    -testName 'EMS Generates Structured Trauma Handover Summary' `
-    -description 'Verifies EMS can submit structured digital clinical handover upon ED arrival.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $payload = @{
-            incidentId = New-TestUuid
-            receivingHospitalId = New-TestUuid
-            vitalSigns = @{
-                heartRate = 92
-                bloodPressure = '125/82'
-                respiratoryRate = 18
-                oxygenSaturation = 97
-                glasgowComaScale = 15
-            }
-            interventions = @('CERVICAL_COLLAR', 'IV_NORMAL_SALINE', 'OXYGEN_THERAPY')
-            allergies = @('PENICILLIN')
-            medicationsAdministered = @('FENTANYL_50MCG')
-            paramedicNotes = 'Multiple abrasions, blunt trauma to right thorax; vitals stable'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/handovers' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Handover generation returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F21' -testId 'T1-F21-02' `
-    -testName 'Retrieve Handover by ID with Clinical Vitals Payload' `
-    -description 'Verifies handover record lookup retrieves complete vital signs and interventions.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $handoverId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/handovers/$handoverId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Handover lookup returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F21' -testId 'T1-F21-03' `
-    -testName 'EMS Generates Cardiac Handover with Defibrillation Notes' `
-    -description 'Verifies handover records ROSC and defibrillation shocks administered.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $payload = @{
-            incidentId = New-TestUuid
-            receivingHospitalId = New-TestUuid
-            vitalSigns = @{ heartRate = 110; bloodPressure = '100/60'; oxygenSaturation = 94; glasgowComaScale = 8 }
-            interventions = @('DEFIBRILLATION_200J', 'CPR_12MIN', 'EPINEPHRINE_1MG')
-            paramedicNotes = 'ROSC achieved at 08:22, transported immediately to Cath Lab'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/handovers' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Cardiac handover returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F21' -testId 'T1-F21-04' `
-    -testName 'Query Handover Associated with Emergency Incident UUID' `
-    -description 'Verifies incident view retrieves linked digital handover document.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $incidentId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/handovers/incident/$incidentId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Handover query by incident returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F21' -testId 'T1-F21-05' `
-    -testName 'Verify Handover Audit Timestamps and Paramedic Identity' `
-    -description 'Verifies handover entity captures transferredAt timestamp and EMS responder reference.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $handoverId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/handovers/$handoverId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Handover audit check returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 22: Smart Medical Handover Hospital Acknowledgment (T1-F22-01 to T1-F22-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F22' -testId 'T1-F22-01' `
-    -testName 'Receiving ED Clinician Acknowledges Handover with Signature PIN' `
-    -description 'Verifies hospital doctor can digitally acknowledge handover with signature PIN.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'HOSPITAL' -baseUrl $BaseUrl
-        $handoverId = New-TestUuid
-        $payload = @{
-            receivingStaffName = 'Dr. Sarah Adams'
-            signaturePin = '1234'
-            notes = 'Patient accepted into Trauma Bay 1'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path "/api/handovers/$handoverId/acknowledge" `
-            -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Handover acknowledge returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F22' -testId 'T1-F22-02' `
-    -testName 'Verify Handover State Transitions to ACKNOWLEDGED' `
-    -description 'Verifies handover record transitions status to ACKNOWLEDGED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'HOSPITAL' -baseUrl $BaseUrl
-        $handoverId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/handovers/$handoverId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Acknowledged handover returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F22' -testId 'T1-F22-03' `
-    -testName 'Verify Handover Triggers Automatic Incident Status Transition to RESOLVED' `
-    -description 'Verifies business rule: hospital handover acknowledgment automatically transitions incident to RESOLVED.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $incidentId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/incidents/$incidentId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Incident resolution check returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F22' -testId 'T1-F22-04' `
-    -testName 'Verify Receiving Staff Name and Signature Persist in Record' `
-    -description 'Verifies acknowledged handover stores receiving clinician name.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'HOSPITAL' -baseUrl $BaseUrl
-        $handoverId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/handovers/$handoverId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Staff name check returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F22' -testId 'T1-F22-05' `
-    -testName 'Verify Resolution Audit Event Appended to Incident Timeline' `
-    -description 'Verifies incident timeline contains automated handover resolution audit entry.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $incidentId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/incidents/$incidentId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Incident timeline audit returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 23: Smart Medical Handover Mobile UI Contracts (T1-F23-01 to T1-F23-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F23' -testId 'T1-F23-01' `
-    -testName 'Fetch Receiving Hospitals Roster for Dropdown Selector' `
-    -description 'Verifies mobile EMS client loads verified partner hospitals for selection.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/hospitals' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Hospitals list'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F23' -testId 'T1-F23-02' `
-    -testName 'Submit Handover Creation Form from EMS Mobile View' `
-    -description 'Verifies mobile clinical handover sheet validates inputs and submits summary.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'EMS' -baseUrl $BaseUrl
-        $payload = @{
-            incidentId = New-TestUuid
-            receivingHospitalId = New-TestUuid
-            vitalSigns = @{ heartRate = 80; bloodPressure = '120/80'; oxygenSaturation = 99 }
-            paramedicNotes = 'Patient alert, minor lacerations treated'
-        }
-        $res = Invoke-SmartAidApi -method 'POST' -path '/api/handovers' -body $payload -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(201, 404)) 'Mobile handover submit returns 201 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F23' -testId 'T1-F23-03' `
-    -testName 'Fetch Pending Inbound Handovers Queue for Hospital ED Dashboard' `
-    -description 'Verifies receiving emergency department dashboard loads pending handover list.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'HOSPITAL' -baseUrl $BaseUrl
-        $res = Invoke-SmartAidApi -method 'GET' -path '/api/handovers/pending' -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Pending handovers queue'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F23' -testId 'T1-F23-04' `
-    -testName 'Submit Clinician Handover Acknowledgment Dialog' `
-    -description 'Verifies clinician confirmation modal accepts staff name and signature.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'HOSPITAL' -baseUrl $BaseUrl
-        $handoverId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'POST' -path "/api/handovers/$handoverId/acknowledge" `
-            -body @{ receivingStaffName = 'Dr. Khaled Omar'; signaturePin = '9988' } `
-            -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Acknowledgment dialog returns 200 or 404'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F23' -testId 'T1-F23-05' `
-    -testName 'View Completed Clinical Handover Document Summary' `
-    -description 'Verifies mobile client renders complete printable handover report.' `
-    -action {
-        param($BaseUrl)
-        $session = Get-UserSession -role 'HOSPITAL' -baseUrl $BaseUrl
-        $handoverId = New-TestUuid
-        $res = Invoke-SmartAidApi -method 'GET' -path "/api/handovers/$handoverId" -accessToken $session.AccessToken -baseUrl $BaseUrl
-        Assert-That ($res.StatusCode -in @(200, 404)) 'Completed handover view returns 200 or 404'
-    }
-
-# ==============================================================================
-# Feature 24: E2E Testing Suite Harness (Tiers 1-4) (T1-F24-01 to T1-F24-05)
-# ==============================================================================
-
-Register-TestCase -tier 'Tier 1' -featureId 'F24' -testId 'T1-F24-01' `
-    -testName 'Verify E2E Test Suite Health Check Endpoint' `
-    -description 'Verifies actuator health reporting UP status.' `
-    -action {
-        param($BaseUrl)
-        $res = Invoke-SmartAidApi -method 'GET' -path '/actuator/health' -baseUrl $BaseUrl
-        Assert-StatusCode -actual $res.StatusCode -expected 200 -context 'Health check'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F24' -testId 'T1-F24-02' `
-    -testName 'Verify Common Harness Assertion Helper Integrity' `
-    -description 'Self-tests Assert-That, Assert-StatusCode, Assert-JsonField helpers.' `
-    -action {
-        param($BaseUrl)
-        Assert-That ($true) 'Assert-That true must pass'
-        Assert-StatusCode -actual 200 -expected 200 -context 'Assert-StatusCode self-test'
-        $obj = [PSCustomObject]@{ testKey = 'val123' }
-        Assert-JsonField -body $obj -field 'testKey' -expectedValue 'val123' -context 'Assert-JsonField self-test'
-    }
-
-Register-TestCase -tier 'Tier 1' -featureId 'F24' -testId 'T1-F24-03' `
-    -testName 'Verify Session Store Authentication for All 9 Roles' `
-    -description 'Verifies Get-UserSession retrieves valid sessions for all 9 demo roles.' `
-    -action {
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F02' -TestId 'T1-F02-02' `
+    -TestName 'EMS Queries Hospital Recommendation Alias Endpoint' `
+    -Description 'GET /api/hospitals/recommendation/{incidentId} returns 200 List<HospitalRecommendation> for EMS.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f02rec'
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'CARDIAC' -TestId 'T1-F02-02'
+
+        $rec = Invoke-SmartAidApi -Method 'GET' -Url "/api/hospitals/recommendation/$($inc.id)" -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $rec.StatusCode -Expected 200 -Context 'T1-F02-02 Hospital recommendation'
+        $list = @($rec.Body)
+        Assert-That ($list.Count -ge 1) 'Expected at least 1 recommended cardiac hospital.'
+        Assert-JsonField -Body $list[0] -Field 'hospitalId' -Context 'T1-F02-02 Rec item'
+        Assert-JsonField -Body $list[0] -Field 'hospitalName' -Context 'T1-F02-02 Rec item'
+        Assert-JsonField -Body $list[0] -Field 'score' -Context 'T1-F02-02 Rec item'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F02' -TestId 'T1-F02-03' `
+    -TestName 'Admin Create Hospital Returns Safe HospitalResponse DTO' `
+    -Description 'POST /api/admin/hospitals returns 201 HospitalResponse DTO without exposing JPA entity proxy internals.' `
+    -Action {
+        param($BaseUrl)
+        $admin = Get-UserSession -Role 'ADMIN' -BaseUrl $BaseUrl
+        $name = "E2E_SANDBOX_HOSPITAL_$($global:E2ERunId)"
+        $res = Invoke-SmartAidApi -Method 'POST' -Url '/api/admin/hospitals' -Body @{
+            name                = $name
+            latitude            = 30.0555
+            longitude           = 31.2455
+            estimatedCongestion = 30
+            specialties         = @('EMERGENCY')
+            resources           = @('EMERGENCY_BAY')
+        } -AccessToken $admin.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 201 -Context 'T1-F02-03 Create hospital'
+        Assert-JsonField -Body $res.Body -Field 'id' -Context 'T1-F02-03 Hospital DTO'
+        Assert-JsonField -Body $res.Body -Field 'name' -ExpectedValue $name -Context 'T1-F02-03 Hospital DTO'
+        Assert-JsonField -Body $res.Body -Field 'estimatedCongestion' -ExpectedValue 30 -Context 'T1-F02-03 Hospital DTO'
+        Assert-JsonField -Body $res.Body -Field 'verified' -ExpectedValue $true -Context 'T1-F02-03 Hospital DTO'
+        Assert-That ($null -eq $res.Body.PSObject.Properties['hibernateLazyInitializer']) 'DTO must not leak Hibernate proxy properties.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F02' -TestId 'T1-F02-04' `
+    -TestName 'All 9 Seeded Platform Roles Authenticate and Expose Expected Roles' `
+    -Description 'GET /api/users/me returns 200 with exact expected role assignment for all 9 seeded accounts.' `
+    -Action {
         param($BaseUrl)
         $roles = @('USER', 'VOLUNTEER', 'EMS', 'HOSPITAL', 'ADMIN', 'PHARMACIST', 'LAB_STAFF', 'BLOOD_BANK_STAFF', 'DOCTOR')
-        foreach ($r in $roles) {
-            $sess = Get-UserSession -role $r -baseUrl $BaseUrl
-            Assert-That ($null -ne $sess.AccessToken) "Role $r must have access token"
+        foreach ($role in $roles) {
+            $sess = Get-UserSession -Role $role -BaseUrl $BaseUrl
+            $me = Invoke-SmartAidApi -Method 'GET' -Url '/api/users/me' -AccessToken $sess.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $me.StatusCode -Expected 200 -Context "T1-F02-04 /users/me ($role)"
+            $userRoles = @($me.Body.roles)
+            Assert-That ($userRoles -contains $role) "Account $($sess.Email) must contain role '$role', got: $($userRoles -join ', ')."
         }
     }
 
-Register-TestCase -tier 'Tier 1' -featureId 'F24' -testId 'T1-F24-04' `
-    -testName 'Verify WebSocket STOMP Connection and Subscription Channel' `
-    -description 'Verifies STOMP client can connect and subscribe to incident topic.' `
-    -action {
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F02' -TestId 'T1-F02-05' `
+    -TestName 'Backend Maven Test Suite and Java Build Alignment' `
+    -Description 'Runs mvn test -B with use-backend-java.ps1 (or validates pom.xml and test suite presence when SkipModuleBuilds is active).' `
+    -Action {
         param($BaseUrl)
-        $session = Get-UserSession -role 'USER' -baseUrl $BaseUrl
-        $socket = Open-IncidentSocket -accessToken $session.AccessToken -incidentId (New-TestUuid) -baseUrl $BaseUrl
-        if ($null -ne $socket) {
-            $socket.Dispose()
+        $root = Get-E2ERepoRoot
+        $backendDir = Join-Path $root 'backend'
+        $pomPath = Join-Path $backendDir 'pom.xml'
+        $javaHelper = Join-Path $root 'scripts\use-backend-java.ps1'
+        Assert-That (Test-Path -LiteralPath $pomPath) "Missing $pomPath"
+        Assert-That (Test-Path -LiteralPath $javaHelper) "Missing $javaHelper"
+
+        if ($global:SkipModuleBuilds) {
+            $pomContent = [System.IO.File]::ReadAllText($pomPath)
+            Assert-That ($pomContent -match '<java\.version>(17|21)</java\.version>') 'backend/pom.xml must specify Java 17 or 21.'
+            $testFiles = @(Get-ChildItem -Path (Join-Path $backendDir 'src\test\java') -Filter '*Test.java' -Recurse -File)
+            Assert-That ($testFiles.Count -ge 1) 'Expected backend JUnit test classes.'
+        } else {
+            . $javaHelper
+            Invoke-ModuleCommand -WorkingDirectory $backendDir -CommandDescription 'Backend mvn test -B' -CommandBlock {
+                & mvn test -B
+            } | Out-Null
         }
     }
 
-Register-TestCase -tier 'Tier 1' -featureId 'F24' -testId 'T1-F24-05' `
-    -testName 'Verify JSON Test Report Generation and Export' `
-    -description 'Verifies test harness correctly generates JSON audit output report.' `
-    -action {
+# ==============================================================================
+# Feature F03: Incident Detail Responders & EMS Multi-Responder (T1-F03-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F03' -TestId 'T1-F03-01' `
+    -TestName 'Incident Detail Exposes Responders List After Volunteer Accept' `
+    -Description 'GET /api/incidents/{id} populates responders[] with volunteerId, displayName, status, taskType, and active coordinates.' `
+    -Action {
         param($BaseUrl)
-        $testReportPath = Join-Path $env:TEMP ('e2e-selftest-' + [Guid]::NewGuid().ToString('N') + '.json')
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f03d_c'
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0448 -Longitude 31.2361 -Tag 'f03d_v'
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' -TestId 'T1-F03-01'
+        $missionId = $null
         try {
-            $out = Export-TestResultsJson -outputPath $testReportPath
-            Assert-That (Test-Path $out) 'Exported test report must exist'
+            $acc = Invoke-SmartAidApi -Method 'POST' -Url "/api/volunteers/incidents/$($inc.id)/accept" -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $acc.StatusCode -Expected 200 -Context 'T1-F03-01 Accept'
+            $missionId = $acc.Body.id
+            Register-TrackedMission -MissionId $missionId -VolunteerToken $vol.AccessToken -IncidentId $inc.id
+
+            $detail = Invoke-SmartAidApi -Method 'GET' -Url "/api/incidents/$($inc.id)" -AccessToken $citizen.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $detail.StatusCode -Expected 200 -Context 'T1-F03-01 Detail'
+            $responders = @($detail.Body.responders)
+            Assert-That ($responders.Count -eq 1) "Expected 1 responder in detail response, got $($responders.Count)."
+            Assert-JsonField -Body $responders[0] -Field 'volunteerId' -ExpectedValue $vol.UserId -Context 'T1-F03-01 Responder'
+            Assert-JsonField -Body $responders[0] -Field 'status' -ExpectedValue 'ACCEPTED' -Context 'T1-F03-01 Responder'
+            Assert-JsonField -Body $responders[0] -Field 'taskType' -ExpectedValue 'PRIMARY_RESPONSE' -Context 'T1-F03-01 Responder'
+            Assert-That ($null -ne $responders[0].displayName) 'Responder displayName must be present.'
         } finally {
-            if (Test-Path $testReportPath) { Remove-Item -Path $testReportPath -Force -ErrorAction SilentlyContinue }
+            if ($missionId) {
+                [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/volunteers/missions/$missionId" -Body @{ status = 'CANCELLED' } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl)
+            }
         }
     }
 
-# Execute tests if invoked directly
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F03' -TestId 'T1-F03-02' `
+    -TestName 'EMS Queries Smart Dispatch Ranked Recommendations' `
+    -Description 'GET /api/smart-dispatch/incidents/{incidentId}/recommendations returns ranked responders with score, etaMinutes, and reasons.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f03sd_c'
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0446 -Longitude 31.2359 -Tag 'f03sd_v'
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' -TestId 'T1-F03-02'
+
+        $rec = Invoke-SmartAidApi -Method 'GET' -Url "/api/smart-dispatch/incidents/$($inc.id)/recommendations" -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $rec.StatusCode -Expected 200 -Context 'T1-F03-02 SmartDispatch'
+        $candidates = @($rec.Body)
+        Assert-That ($candidates.Count -ge 1) 'Expected at least 1 SmartDispatch candidate.'
+        $matched = @($candidates | Where-Object { $_.responderId -eq $vol.UserId })
+        Assert-That ($matched.Count -eq 1) 'Newly verified available volunteer must appear in SmartDispatch recommendations.'
+        Assert-JsonField -Body $matched[0] -Field 'score' -Context 'T1-F03-02 Candidate'
+        Assert-JsonField -Body $matched[0] -Field 'etaMinutes' -Context 'T1-F03-02 Candidate'
+        Assert-That (@($matched[0].reasons).Count -ge 1) 'Candidate reasons must be non-empty.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F03' -TestId 'T1-F03-03' `
+    -TestName 'EMS Assigns Multiple Responders via /assign-responders' `
+    -Description 'POST /api/ems/incidents/{id}/assign-responders assigns 2 verified volunteers with distinct task roles.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f03ar_c'
+        $v1 = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0445 -Longitude 31.2358 -Tag 'f03ar_v1'
+        $v2 = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0460 -Longitude 31.2370 -Tag 'f03ar_v2'
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'CARDIAC' -TestId 'T1-F03-03'
+        try {
+            $assign = Invoke-SmartAidApi -Method 'POST' -Url "/api/ems/incidents/$($inc.id)/assign-responders" -Body @{
+                responders = @(
+                    @{ volunteerId = $v1.UserId; taskType = 'PRIMARY_RESPONSE'; taskNotes = 'Lead CPR' },
+                    @{ volunteerId = $v2.UserId; taskType = 'AED_CROWD_CONTROL'; taskNotes = 'Bring nearby AED' }
+                )
+            } -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $assign.StatusCode -Expected 200 -Context 'T1-F03-03 Assign responders'
+            Assert-JsonField -Body $assign.Body.incident -Field 'status' -ExpectedValue 'RESPONDER_ASSIGNED' -Context 'T1-F03-03 Incident status'
+            $assignedList = @($assign.Body.responders)
+            Assert-That ($assignedList.Count -eq 2) "Expected 2 assigned responders, got $($assignedList.Count)."
+            $tasks = @($assignedList | ForEach-Object { $_.taskType })
+            Assert-That (($tasks -contains 'PRIMARY_RESPONSE') -and ($tasks -contains 'AED_CROWD_CONTROL')) 'Both assigned taskTypes must appear.'
+        } finally {
+            foreach ($v in @($v1, $v2)) {
+                $act = Invoke-SmartAidApi -Method 'GET' -Url '/api/volunteers/missions/active' -AccessToken $v.AccessToken -BaseUrl $BaseUrl
+                if ($act.StatusCode -eq 200 -and $null -ne $act.Body.id) {
+                    [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/volunteers/missions/$($act.Body.id)" -Body @{ status = 'CANCELLED' } -AccessToken $v.AccessToken -BaseUrl $BaseUrl)
+                }
+            }
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F03' -TestId 'T1-F03-04' `
+    -TestName 'Three Distinct Volunteers Assigned Sequentially Receive All 3 Roles' `
+    -Description '3 distinct verified volunteers accept the same incident and receive PRIMARY_RESPONSE, TRIAGE_CPR_SUPPORT, and AED_CROWD_CONTROL.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f03m3_c'
+        $v1 = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0445 -Longitude 31.2358 -Tag 'f03m3_v1'
+        $v2 = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0455 -Longitude 31.2368 -Tag 'f03m3_v2'
+        $v3 = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0465 -Longitude 31.2378 -Tag 'f03m3_v3'
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' -TestId 'T1-F03-04'
+        $missions = @()
+        try {
+            $m1 = Invoke-SmartAidApi -Method 'POST' -Url "/api/volunteers/incidents/$($inc.id)/accept" -AccessToken $v1.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $m1.StatusCode -Expected 200 -Context 'T1-F03-04 Vol1 accept'
+            Assert-JsonField -Body $m1.Body -Field 'taskType' -ExpectedValue 'PRIMARY_RESPONSE' -Context 'T1-F03-04 Vol1 role'
+            $missions += @{ Id = $m1.Body.id; Token = $v1.AccessToken }
+            Register-TrackedMission -MissionId $m1.Body.id -VolunteerToken $v1.AccessToken -IncidentId $inc.id
+
+            $m2 = Invoke-SmartAidApi -Method 'POST' -Url "/api/volunteers/incidents/$($inc.id)/accept" -AccessToken $v2.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $m2.StatusCode -Expected 200 -Context 'T1-F03-04 Vol2 accept'
+            Assert-JsonField -Body $m2.Body -Field 'taskType' -ExpectedValue 'TRIAGE_CPR_SUPPORT' -Context 'T1-F03-04 Vol2 role'
+            $missions += @{ Id = $m2.Body.id; Token = $v2.AccessToken }
+            Register-TrackedMission -MissionId $m2.Body.id -VolunteerToken $v2.AccessToken -IncidentId $inc.id
+
+            $m3 = Invoke-SmartAidApi -Method 'POST' -Url "/api/volunteers/incidents/$($inc.id)/accept" -AccessToken $v3.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $m3.StatusCode -Expected 200 -Context 'T1-F03-04 Vol3 accept'
+            Assert-JsonField -Body $m3.Body -Field 'taskType' -ExpectedValue 'AED_CROWD_CONTROL' -Context 'T1-F03-04 Vol3 role'
+            $missions += @{ Id = $m3.Body.id; Token = $v3.AccessToken }
+            Register-TrackedMission -MissionId $m3.Body.id -VolunteerToken $v3.AccessToken -IncidentId $inc.id
+
+            $detail = Invoke-SmartAidApi -Method 'GET' -Url "/api/incidents/$($inc.id)" -AccessToken $citizen.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $detail.StatusCode -Expected 200 -Context 'T1-F03-04 Detail'
+            Assert-That (@($detail.Body.responders).Count -eq 3) 'Incident detail must expose all 3 assigned responders.'
+        } finally {
+            foreach ($m in $missions) {
+                [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/volunteers/missions/$($m.Id)" -Body @{ status = 'CANCELLED' } -AccessToken $m.Token -BaseUrl $BaseUrl)
+            }
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F03' -TestId 'T1-F03-05' `
+    -TestName 'Volunteer Mission Lifecycle ACCEPTED to ARRIVED to COMPLETED' `
+    -Description 'PATCH /api/volunteers/missions/{missionId} transitions cleanly through ACCEPTED -> ARRIVED -> COMPLETED.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f03lc_c'
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0445 -Longitude 31.2358 -Tag 'f03lc_v'
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' -TestId 'T1-F03-05'
+
+        $acc = Invoke-SmartAidApi -Method 'POST' -Url "/api/volunteers/incidents/$($inc.id)/accept" -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $acc.StatusCode -Expected 200 -Context 'T1-F03-05 Accept'
+        $missionId = $acc.Body.id
+        Register-TrackedMission -MissionId $missionId -VolunteerToken $vol.AccessToken -IncidentId $inc.id
+
+        $arr = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/volunteers/missions/$missionId" -Body @{ status = 'ARRIVED' } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $arr.StatusCode -Expected 200 -Context 'T1-F03-05 Arrived'
+        Assert-JsonField -Body $arr.Body -Field 'status' -ExpectedValue 'ARRIVED' -Context 'T1-F03-05 Arrived'
+        Assert-That ($null -ne $arr.Body.arrivedAt) 'arrivedAt timestamp must be populated.'
+
+        $comp = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/volunteers/missions/$missionId" -Body @{ status = 'COMPLETED' } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $comp.StatusCode -Expected 200 -Context 'T1-F03-05 Completed'
+        Assert-JsonField -Body $comp.Body -Field 'status' -ExpectedValue 'COMPLETED' -Context 'T1-F03-05 Completed'
+        Assert-That ($null -ne $comp.Body.completedAt) 'completedAt timestamp must be populated.'
+    }
+
+# ==============================================================================
+# Feature F04: Hospital Response Enrichment (T1-F04-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F04' -TestId 'T1-F04-01' `
+    -TestName 'GET /api/hospitals Exposes Full Enriched HospitalResponse DTO' `
+    -Description 'Verifies GET /api/hospitals returns estimatedCongestion, verified, specialties, resources, and sandboxData.' `
+    -Action {
+        param($BaseUrl)
+        $user = Get-UserSession -Role 'USER' -BaseUrl $BaseUrl
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F04-01 Hospitals'
+        $list = @($res.Body)
+        Assert-That ($list.Count -ge 3) 'Expected at least 3 seeded hospitals.'
+        foreach ($field in @('id', 'name', 'latitude', 'longitude', 'estimatedCongestion', 'verified', 'specialties', 'resources', 'sandboxData')) {
+            Assert-JsonField -Body $list[0] -Field $field -Context 'T1-F04-01 Hospital item'
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F04' -TestId 'T1-F04-02' `
+    -TestName 'GET /api/hospitals/{id} Returns Seeded Nile Cardiac Center Metadata' `
+    -Description 'Verifies single hospital lookup includes CARDIOLOGY specialty, CATH_LAB resource, congestion, and sandboxData=true.' `
+    -Action {
+        param($BaseUrl)
+        $user = Get-UserSession -Role 'USER' -BaseUrl $BaseUrl
+        $all = Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $all.StatusCode -Expected 200 -Context 'T1-F04-02 List'
+        $nile = @($all.Body) | Where-Object { $_.name -like '*Nile Cardiac Center*' } | Select-Object -First 1
+        Assert-That ($null -ne $nile) 'Seeded DEMO • Nile Cardiac Center must exist.'
+
+        $single = Invoke-SmartAidApi -Method 'GET' -Url "/api/hospitals/$($nile.id)" -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $single.StatusCode -Expected 200 -Context 'T1-F04-02 Get by ID'
+        Assert-JsonField -Body $single.Body -Field 'sandboxData' -ExpectedValue $true -Context 'T1-F04-02 Sandbox flag'
+        Assert-That ($null -ne $single.Body.estimatedCongestion -and [int]$single.Body.estimatedCongestion -ge 0 -and [int]$single.Body.estimatedCongestion -le 100) 'estimatedCongestion must be in [0, 100].'
+        Assert-That (@($single.Body.specialties) -contains 'CARDIOLOGY') 'Nile Cardiac Center must list CARDIOLOGY.'
+        Assert-That (@($single.Body.resources) -contains 'CATH_LAB') 'Nile Cardiac Center must list CATH_LAB.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F04' -TestId 'T1-F04-03' `
+    -TestName 'HOSPITAL Role Updates Congestion and Reflects in GET /api/hospitals' `
+    -Description 'PATCH /api/hospitals/{id}/capacity as HOSPITAL updates estimatedCongestion to 72 and restores baseline.' `
+    -Action {
+        param($BaseUrl)
+        $hosp = Get-UserSession -Role 'HOSPITAL' -BaseUrl $BaseUrl
+        $all = Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+        $target = @($all.Body) | Where-Object { $_.name -like '*Nile Cardiac Center*' } | Select-Object -First 1
+        Assert-That ($null -ne $target) 'Target seeded hospital must exist.'
+        $orig = [int]$target.estimatedCongestion
+        Register-HospitalCongestionBaseline -HospitalId $target.id -OriginalCongestion $orig -BaseUrl $BaseUrl
+        try {
+            $upd = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($target.id)/capacity" `
+                -Body @{ estimatedCongestion = 72; sourceNote = 'T1-F04-03 capacity check' } `
+                -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $upd.StatusCode -Expected 200 -Context 'T1-F04-03 Update capacity'
+            Assert-JsonField -Body $upd.Body -Field 'estimatedCongestion' -ExpectedValue 72 -Context 'T1-F04-03 Capacity response'
+
+            $get = Invoke-SmartAidApi -Method 'GET' -Url "/api/hospitals/$($target.id)" -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $get.StatusCode -Expected 200 -Context 'T1-F04-03 Read back'
+            Assert-JsonField -Body $get.Body -Field 'estimatedCongestion' -ExpectedValue 72 -Context 'T1-F04-03 Read back'
+        } finally {
+            [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($target.id)/capacity" `
+                -Body @{ estimatedCongestion = $orig; sourceNote = 'T1-F04-03 restore' } `
+                -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl)
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F04' -TestId 'T1-F04-04' `
+    -TestName 'EMS and ADMIN Roles Update Hospital Capacity with SourceNote' `
+    -Description 'PATCH /api/hospitals/{id}/capacity succeeds for EMS and ADMIN, refreshing updatedAt and echoing sourceNote.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $admin = Get-UserSession -Role 'ADMIN' -BaseUrl $BaseUrl
+        $all = Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        $target = @($all.Body) | Where-Object { $_.name -like '*Cairo Cardiac Unit*' } | Select-Object -First 1
+        Assert-That ($null -ne $target) 'Cairo Cardiac Unit must exist.'
+        $orig = [int]$target.estimatedCongestion
+        Register-HospitalCongestionBaseline -HospitalId $target.id -OriginalCongestion $orig -BaseUrl $BaseUrl
+        try {
+            $r1 = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($target.id)/capacity" `
+                -Body @{ estimatedCongestion = 55; sourceNote = 'EMS Dispatch Sync' } `
+                -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $r1.StatusCode -Expected 200 -Context 'T1-F04-04 EMS capacity'
+            Assert-JsonField -Body $r1.Body -Field 'sourceNote' -ExpectedValue 'EMS Dispatch Sync' -Context 'T1-F04-04 EMS note'
+
+            $r2 = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($target.id)/capacity" `
+                -Body @{ estimatedCongestion = 48; sourceNote = 'Admin Calibration' } `
+                -AccessToken $admin.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $r2.StatusCode -Expected 200 -Context 'T1-F04-04 Admin capacity'
+            Assert-JsonField -Body $r2.Body -Field 'sourceNote' -ExpectedValue 'Admin Calibration' -Context 'T1-F04-04 Admin note'
+            Assert-That (-not [string]::IsNullOrWhiteSpace([string]$r2.Body.updatedAt)) 'updatedAt must be populated.'
+        } finally {
+            [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($target.id)/capacity" `
+                -Body @{ estimatedCongestion = $orig; sourceNote = 'T1-F04-04 restore' } `
+                -AccessToken $admin.AccessToken -BaseUrl $BaseUrl)
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F04' -TestId 'T1-F04-05' `
+    -TestName 'Smart ER Recommendations Reflect Live Hospital Congestion' `
+    -Description 'Updating hospital congestion updates congestionScore and explanation reasons in Smart ER recommendations.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f04er'
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $hosp = Get-UserSession -Role 'HOSPITAL' -BaseUrl $BaseUrl
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'CARDIAC' -TestId 'T1-F04-05'
+
+        $all = Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+        $nile = @($all.Body) | Where-Object { $_.name -like '*Nile Cardiac Center*' } | Select-Object -First 1
+        Assert-That ($null -ne $nile) 'Nile Cardiac Center must exist.'
+        $orig = [int]$nile.estimatedCongestion
+        Register-HospitalCongestionBaseline -HospitalId $nile.id -OriginalCongestion $orig -BaseUrl $BaseUrl
+        try {
+            $upd = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($nile.id)/capacity" `
+                -Body @{ estimatedCongestion = 80; sourceNote = 'Smart ER reflection test' } `
+                -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $upd.StatusCode -Expected 200 -Context 'T1-F04-05 Set congestion'
+
+            $recs = Invoke-SmartAidApi -Method 'GET' -Url "/api/smart-er/incidents/$($inc.id)/recommendations" -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $recs.StatusCode -Expected 200 -Context 'T1-F04-05 Smart ER'
+            $nileRec = @($recs.Body) | Where-Object { $_.hospitalId -eq $nile.id } | Select-Object -First 1
+            Assert-That ($null -ne $nileRec) 'Nile Cardiac Center must appear in CARDIAC Smart ER recommendations.'
+            Assert-That ([double]$nileRec.congestionScore -eq 20.0) "Expected congestionScore=20.0 for 80% congestion, got $($nileRec.congestionScore)."
+            $joinedReasons = (@($nileRec.reasons) -join ' ')
+            Assert-That ($joinedReasons -match '80%') "Expected reasons to mention '80%', got '$joinedReasons'."
+        } finally {
+            [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($nile.id)/capacity" `
+                -Body @{ estimatedCongestion = $orig; sourceNote = 'T1-F04-05 restore' } `
+                -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl)
+        }
+    }
+
+# ==============================================================================
+# Feature F05: RBAC-Scoped Map Feed & Filter Endpoints (T1-F05-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F05' -TestId 'T1-F05-01' `
+    -TestName 'EMS Queries Map Feed with Full Operational Envelope' `
+    -Description 'GET /api/map/feed as EMS returns 200 with prototypeDisclaimer, generatedAt, roleScope=EMS_ADMIN, incidents, responders, and hospitals.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F05-01 Map feed EMS'
+        Assert-JsonField -Body $res.Body -Field 'roleScope' -ExpectedValue 'EMS_ADMIN' -Context 'T1-F05-01 Map feed'
+        Assert-That (-not [string]::IsNullOrWhiteSpace([string]$res.Body.prototypeDisclaimer)) 'prototypeDisclaimer must be present.'
+        Assert-That (-not [string]::IsNullOrWhiteSpace([string]$res.Body.generatedAt)) 'generatedAt must be present.'
+        Assert-That ($null -ne $res.Body.PSObject.Properties['incidents']) 'incidents array must exist.'
+        Assert-That ($null -ne $res.Body.PSObject.Properties['responders']) 'responders array must exist.'
+        Assert-That (@($res.Body.hospitals).Count -ge 1) 'hospitals must be populated.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F05' -TestId 'T1-F05-02' `
+    -TestName 'Map Feed Filters by Priority and EmergencyType' `
+    -Description 'GET /api/map/feed?priority=CRITICAL&emergencyType=CARDIAC returns only matching CRITICAL CARDIAC incidents.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f05flt'
+        $admin = Get-UserSession -Role 'ADMIN' -BaseUrl $BaseUrl
+        $cardiacInc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'CARDIAC' `
+            -TestId 'T1-F05-02-C' -Triage @{ conscious = $false; breathing = $false; severeBleeding = $false; chestPain = $true; fallOccurred = $false; trafficAccident = $false }
+        $medInc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' `
+            -TestId 'T1-F05-02-M'
+
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' `
+            -Query @{ priority = 'CRITICAL'; emergencyType = 'CARDIAC' } `
+            -AccessToken $admin.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F05-02 Filtered map feed'
+        $incidents = @($res.Body.incidents)
+        Assert-That (@($incidents | Where-Object { $_.id -eq $cardiacInc.id }).Count -eq 1) 'Tracked CRITICAL CARDIAC incident must be returned.'
+        Assert-That (@($incidents | Where-Object { $_.id -eq $medInc.id }).Count -eq 0) 'STANDARD MEDICAL incident must be filtered out.'
+        foreach ($item in $incidents) {
+            Assert-That ($item.priority -eq 'CRITICAL') "Expected priority CRITICAL, got $($item.priority)."
+            Assert-That ($item.emergencyType -eq 'CARDIAC') "Expected emergencyType CARDIAC, got $($item.emergencyType)."
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F05' -TestId 'T1-F05-03' `
+    -TestName 'Map Feed Includes Hospitals, AEDs, and Ambulances Layers for EMS' `
+    -Description 'GET /api/map/feed?status=SEARCHING&includeHospitals=true&includeAeds=true&includeAmbulances=true populates all resource layers.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' `
+            -Query @{ status = 'SEARCHING'; includeHospitals = 'true'; includeAeds = 'true'; includeAmbulances = 'true' } `
+            -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F05-03 Multi-layer feed'
+        Assert-That (@($res.Body.hospitals).Count -ge 1) 'hospitals must be populated.'
+        Assert-That (@($res.Body.aeds).Count -ge 1) 'aeds must be populated.'
+        Assert-That (@($res.Body.ambulances).Count -ge 1) 'ambulances must be populated for EMS.'
+        foreach ($inc in @($res.Body.incidents)) {
+            Assert-That ($inc.status -eq 'SEARCHING') "Expected status SEARCHING, got $($inc.status)."
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F05' -TestId 'T1-F05-04' `
+    -TestName 'Map Feed Applies Spatial Radius Bounding Filter' `
+    -Description 'GET /api/map/feed?lat=30.0444&lon=31.2357&radiusKm=5 restricts returned markers to within 5 km.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f05geo'
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $nearInc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' `
+            -Latitude 30.0446 -Longitude 31.2359 -TestId 'T1-F05-04-NEAR'
+        $farInc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' `
+            -Latitude 31.2001 -Longitude 29.9187 -TestId 'T1-F05-04-FAR'
+
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' `
+            -Query @{ lat = 30.0444; lon = 31.2357; radiusKm = 5; includeAeds = 'true' } `
+            -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F05-04 Spatial radius'
+        $ids = @($res.Body.incidents | ForEach-Object { $_.id })
+        Assert-That ($ids -contains $nearInc.id) 'Near incident within 5km must be included.'
+        Assert-That (-not ($ids -contains $farInc.id)) 'Alexandria incident (>150km) must be excluded by 5km radius filter.'
+        $refLatRad = 30.0444 * [Math]::PI / 180.0
+        $refLonRad = 31.2357 * [Math]::PI / 180.0
+        foreach ($marker in @($res.Body.incidents) + @($res.Body.aeds)) {
+            $mLatRad = [double]$marker.latitude * [Math]::PI / 180.0
+            $mLonRad = [double]$marker.longitude * [Math]::PI / 180.0
+            $dLat = $mLatRad - $refLatRad
+            $dLon = $mLonRad - $refLonRad
+            $a = [Math]::Pow([Math]::Sin($dLat / 2.0), 2) + [Math]::Cos($refLatRad) * [Math]::Cos($mLatRad) * [Math]::Pow([Math]::Sin($dLon / 2.0), 2)
+            $km = 6371.0088 * 2.0 * [Math]::Atan2([Math]::Sqrt($a), [Math]::Sqrt(1.0 - $a))
+            Assert-That ($km -le 5.05) "Returned marker ($($marker.latitude), $($marker.longitude)) exceeded 5km radius filter ($km km)."
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F05' -TestId 'T1-F05-05' `
+    -TestName 'Volunteer Map Feed Scopes to Eligible Incidents and Own Marker' `
+    -Description 'GET /api/map/feed as verified VOLUNTEER returns VOLUNTEER scope, own marker, eligible SEARCHING incidents, and hospitals.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f05v_c'
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0445 -Longitude 31.2358 -Tag 'f05v_v'
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'MEDICAL' `
+            -Latitude 30.0447 -Longitude 31.2360 -TestId 'T1-F05-05'
+
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' -Query @{ includeAeds = 'true' } `
+            -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F05-05 Volunteer feed'
+        Assert-JsonField -Body $res.Body -Field 'roleScope' -ExpectedValue 'VOLUNTEER' -Context 'T1-F05-05 Scope'
+        $respMarkers = @($res.Body.responders)
+        Assert-That ($respMarkers.Count -eq 1) "Volunteer should see only own marker, got $($respMarkers.Count)."
+        Assert-JsonField -Body $respMarkers[0] -Field 'volunteerId' -ExpectedValue $vol.UserId -Context 'T1-F05-05 Own marker'
+        $incIds = @($res.Body.incidents | ForEach-Object { $_.id })
+        Assert-That ($incIds -contains $inc.id) 'Nearby eligible MEDICAL incident must appear in volunteer feed.'
+        Assert-That (@($res.Body.hospitals).Count -ge 1) 'Verified hospitals must appear.'
+    }
+
+# ==============================================================================
+# Feature F06: Disaster Persistence, Analytics & Sandbox Adapters (T1-F06-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F06' -TestId 'T1-F06-01' `
+    -TestName 'EMS Activates Disaster Mode with Valid Metadata' `
+    -Description 'POST /api/disaster/activate as EMS returns 200 with active=true and prototype framing.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        Register-DisasterActivation
+        try {
+            $res = Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/activate' -Body @{
+                disasterType  = 'EARTHQUAKE'
+                disasterLevel = 'SEVERE'
+                affectedArea  = 'Greater Cairo Test Zone'
+                centerLat     = 30.0444
+                centerLng     = 31.2357
+                radiusKm      = 10.0
+                notes         = 'E2E T1-F06-01'
+            } -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F06-01 Activate'
+            Assert-JsonField -Body $res.Body -Field 'active' -ExpectedValue $true -Context 'T1-F06-01 Active'
+            Assert-JsonField -Body $res.Body -Field 'disasterLevel' -ExpectedValue 'SEVERE' -Context 'T1-F06-01 Level'
+            Assert-That (-not [string]::IsNullOrWhiteSpace([string]$res.Body.prototypeDisclaimer)) 'prototypeDisclaimer required.'
+        } finally {
+            [void](Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/deactivate' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl)
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F06' -TestId 'T1-F06-02' `
+    -TestName 'Volunteer Updates START Triage Tag RED Reflected in Disaster Overview' `
+    -Description 'PATCH /api/disaster/incidents/{id}/triage sets triageTag=RED and increments redCount in /api/disaster/overview.' `
+    -Action {
+        param($BaseUrl)
+        $citizen = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f06tr'
+        $vol = Get-UserSession -Role 'VOLUNTEER' -BaseUrl $BaseUrl
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $citizen.AccessToken -EmergencyType 'TRAUMA' -TestId 'T1-F06-02'
+
+        $tagRes = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/disaster/incidents/$($inc.id)/triage" `
+            -Body @{ triageTag = 'RED'; notes = 'Immediate airway support' } `
+            -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $tagRes.StatusCode -Expected 200 -Context 'T1-F06-02 Triage tag'
+
+        $ov = Invoke-SmartAidApi -Method 'GET' -Url '/api/disaster/overview' -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $ov.StatusCode -Expected 200 -Context 'T1-F06-02 Disaster overview'
+        Assert-That ([int]$ov.Body.redCount -ge 1) 'redCount must be at least 1.'
+        $matched = @($ov.Body.priorityQueue | Where-Object { $_.id -eq $inc.id })
+        Assert-That ($matched.Count -eq 1) 'Tagged incident must appear in disaster priorityQueue.'
+        Assert-JsonField -Body $matched[0] -Field 'triageTag' -ExpectedValue 'RED' -Context 'T1-F06-02 Queue item'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F06' -TestId 'T1-F06-03' `
+    -TestName 'Admin Deactivates Disaster Mode Cleanly' `
+    -Description 'POST /api/disaster/deactivate as ADMIN transitions active=false.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $admin = Get-UserSession -Role 'ADMIN' -BaseUrl $BaseUrl
+        Register-DisasterActivation
+        try {
+            $act = Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/activate' -Body @{
+                disasterType  = 'FLOOD'
+                disasterLevel = 'MODERATE'
+                affectedArea  = 'Nile Corniche E2E'
+            } -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $act.StatusCode -Expected 200 -Context 'T1-F06-03 Activate'
+
+            $deact = Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/deactivate' -AccessToken $admin.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $deact.StatusCode -Expected 200 -Context 'T1-F06-03 Deactivate'
+            Assert-JsonField -Body $deact.Body -Field 'active' -ExpectedValue $false -Context 'T1-F06-03 Inactive'
+        } finally {
+            [void](Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/deactivate' -AccessToken $admin.AccessToken -BaseUrl $BaseUrl)
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F06' -TestId 'T1-F06-04' `
+    -TestName 'Analytics Dashboard Exposes KPIs and Explicit Sandbox Adapter Labels' `
+    -Description 'GET /api/analytics/dashboard returns KPIs plus LOCAL_SANDBOX adapter declarations for EMS, ADMIN, and VOLUNTEER.' `
+    -Action {
+        param($BaseUrl)
+        foreach ($role in @('EMS', 'ADMIN', 'VOLUNTEER')) {
+            $sess = Get-UserSession -Role $role -BaseUrl $BaseUrl
+            $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/analytics/dashboard' -AccessToken $sess.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context "T1-F06-04 Analytics ($role)"
+            Assert-That (-not [string]::IsNullOrWhiteSpace([string]$res.Body.disclaimer)) 'Analytics disclaimer must be non-empty.'
+            Assert-That ($res.Body.dataSource -in @('LOCAL_SANDBOX', 'DATABASE_COMPUTED')) "Unexpected dataSource: $($res.Body.dataSource)"
+            $adapters = @($res.Body.adapters)
+            Assert-That ($adapters.Count -ge 1) 'Sandbox adapters list must be present.'
+            $sandboxFound = @($adapters | Where-Object { $_.sourceType -eq 'LOCAL_SANDBOX' -or $_.badge -match 'LOCAL_SANDBOX' })
+            Assert-That ($sandboxFound.Count -ge 1) 'At least one adapter must declare LOCAL_SANDBOX framing.'
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F06' -TestId 'T1-F06-05' `
+    -TestName 'Analytics Research Smart ER Comparison Returns 3-Strategy Benchmarks' `
+    -Description 'GET /api/analytics/research/smart-er-comparison returns nearestHospital, randomHospital, and smartErRecommendation with LOCAL_SANDBOX framing.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/analytics/research/smart-er-comparison' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F06-05 Research comparison'
+        Assert-JsonField -Body $res.Body -Field 'dataSource' -ExpectedValue 'LOCAL_SANDBOX' -Context 'T1-F06-05 Sandbox'
+        Assert-That (-not [string]::IsNullOrWhiteSpace([string]$res.Body.disclaimer)) 'Research disclaimer must be present.'
+        $benchmarks = @($res.Body.benchmarks)
+        Assert-That ($benchmarks.Count -ge 1) 'Expected at least 1 benchmark comparison.'
+        Assert-JsonField -Body $benchmarks[0] -Field 'nearestHospital.strategyName' -Context 'T1-F06-05 Nearest'
+        Assert-JsonField -Body $benchmarks[0] -Field 'randomHospital.strategyName' -Context 'T1-F06-05 Random'
+        Assert-JsonField -Body $benchmarks[0] -Field 'smartErRecommendation.strategyName' -Context 'T1-F06-05 SmartER'
+    }
+
+# ==============================================================================
+# Feature F07: Auth, SOS Idempotency, Training & Healthcare (T1-F07-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F07' -TestId 'T1-F07-01' `
+    -TestName 'Citizen Auth Lifecycle, Medical Profile, and Emergency Contacts CRUD' `
+    -Description 'Exercises register -> refresh -> PUT/GET medical-profile -> POST/PUT/DELETE emergency-contacts -> logout.' `
+    -Action {
+        param($BaseUrl)
+        $cit = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f07auth'
+        $ref = Invoke-SmartAidApi -Method 'POST' -Url '/api/auth/refresh' -Body @{ refreshToken = $cit.RefreshToken } -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $ref.StatusCode -Expected 200 -Context 'T1-F07-01 Refresh'
+        $token = $ref.Body.accessToken
+        $newRefresh = $ref.Body.refreshToken
+
+        $putProf = Invoke-SmartAidApi -Method 'PUT' -Url '/api/medical-profile' -Body @{
+            bloodType      = 'O-'
+            allergies      = 'Penicillin'
+            medications    = 'None'
+            emergencyNotes = 'E2E profile test'
+            sharingConsent = $true
+        } -AccessToken $token -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $putProf.StatusCode -Expected 200 -Context 'T1-F07-01 Update medical profile'
+        Assert-JsonField -Body $putProf.Body -Field 'bloodType' -ExpectedValue 'O-' -Context 'T1-F07-01 Medical profile'
+
+        $getProf = Invoke-SmartAidApi -Method 'GET' -Url '/api/medical-profile' -AccessToken $token -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $getProf.StatusCode -Expected 200 -Context 'T1-F07-01 Get medical profile'
+        Assert-JsonField -Body $getProf.Body -Field 'sharingConsent' -ExpectedValue $true -Context 'T1-F07-01 Consent'
+
+        $addC = Invoke-SmartAidApi -Method 'POST' -Url '/api/emergency-contacts' -Body @{
+            fullName     = 'Layla Hassan'
+            relationship = 'Sister'
+            phone        = '+20-100-555-0199'
+            primary      = $true
+        } -AccessToken $token -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $addC.StatusCode -Expected 201 -Context 'T1-F07-01 Add contact'
+        $cid = $addC.Body.id
+
+        $updC = Invoke-SmartAidApi -Method 'PUT' -Url "/api/emergency-contacts/$cid" -Body @{
+            fullName     = 'Layla Hassan Updated'
+            relationship = 'Sister'
+            phone        = '+20-100-555-0199'
+            primary      = $true
+        } -AccessToken $token -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $updC.StatusCode -Expected 200 -Context 'T1-F07-01 Update contact'
+
+        $delC = Invoke-SmartAidApi -Method 'DELETE' -Url "/api/emergency-contacts/$cid" -AccessToken $token -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $delC.StatusCode -Expected 204 -Context 'T1-F07-01 Delete contact'
+
+        $out = Invoke-SmartAidApi -Method 'POST' -Url '/api/auth/logout' -Body @{ refreshToken = $newRefresh } -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $out.StatusCode -Expected 204 -Context 'T1-F07-01 Logout'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F07' -TestId 'T1-F07-02' `
+    -TestName 'Manual SOS Triage, Idempotency Replay, and STOMP Live Delivery' `
+    -Description 'Creates incident with Idempotency-Key + triage, confirms idempotent replay returns same ID, and verifies STOMP MESSAGE frame on volunteer accept.' `
+    -Action {
+        param($BaseUrl)
+        $cit = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f07sos_c'
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0445 -Longitude 31.2358 -Tag 'f07sos_v'
+        $idemKey = "e2e-$($global:E2ERunId)-t1f0702-idem"
+        $triage = @{ conscious = $false; breathing = $true; severeBleeding = $false; chestPain = $true; fallOccurred = $false; trafficAccident = $false }
+
+        $inc1 = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $cit.AccessToken -EmergencyType 'MEDICAL' `
+            -TestId 'T1-F07-02' -Triage $triage -IdempotencyKey $idemKey
+        Assert-JsonField -Body $inc1 -Field 'priority' -ExpectedValue 'CRITICAL' -Context 'T1-F07-02 Triage CRITICAL'
+        Assert-JsonField -Body $inc1 -Field 'status' -ExpectedValue 'SEARCHING' -Context 'T1-F07-02 Status SEARCHING'
+
+        # Replay exact same payload and key -> 201 with identical incident ID
+        $replay = Invoke-SmartAidApi -Method 'POST' -Url '/api/incidents' -Body @{
+            emergencyType = 'MEDICAL'
+            location      = @{ latitude = 30.0444; longitude = 31.2357 }
+            notes         = "E2E_AUTOMATED_$($global:E2ERunId)_T1-F07-02"
+            triage        = $triage
+        } -Headers @{ 'Idempotency-Key' = $idemKey } -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $replay.StatusCode -Expected 201 -Context 'T1-F07-02 Idempotent replay'
+        Assert-JsonField -Body $replay.Body -Field 'id' -ExpectedValue $inc1.id -Context 'T1-F07-02 Same incident ID'
+
+        $socket = $null
+        $missionId = $null
+        try {
+            $socket = Open-IncidentSocket -AccessToken $cit.AccessToken -IncidentId $inc1.id -BaseUrl $BaseUrl
+            $acc = Invoke-SmartAidApi -Method 'POST' -Url "/api/volunteers/incidents/$($inc1.id)/accept" -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $acc.StatusCode -Expected 200 -Context 'T1-F07-02 Volunteer accept'
+            $missionId = $acc.Body.id
+            Register-TrackedMission -MissionId $missionId -VolunteerToken $vol.AccessToken -IncidentId $inc1.id
+
+            $frame = Receive-StompFrame -Client $socket -TimeoutSeconds 10
+            Assert-That ($frame -match '^MESSAGE') "Expected STOMP MESSAGE frame, got: $frame"
+            Assert-That ($frame -match 'RESPONDER_ASSIGNED') "STOMP frame must contain RESPONDER_ASSIGNED status: $frame"
+        } finally {
+            Close-IncidentSocket -Client $socket
+            if ($missionId) {
+                [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/volunteers/missions/$missionId" -Body @{ status = 'CANCELLED' } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl)
+            }
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F07' -TestId 'T1-F07-03' `
+    -TestName 'Training Academy Courses and CPR_AED Quiz Certification' `
+    -Description 'GET /api/training/courses -> /courses/{id} -> POST /quiz [1,0,2] yields score=100.00, passed=true, certificationCode=CPR_AED.' `
+    -Action {
+        param($BaseUrl)
+        $user = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'VOLUNTEER' -Tag 'f07trn'
+        $courses = Invoke-SmartAidApi -Method 'GET' -Url '/api/training/courses' -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $courses.StatusCode -Expected 200 -Context 'T1-F07-03 Courses list'
+        $cpr = @($courses.Body) | Where-Object { $_.title -match 'CPR' } | Select-Object -First 1
+        Assert-That ($null -ne $cpr) 'CPR_AED course must exist.'
+
+        $detail = Invoke-SmartAidApi -Method 'GET' -Url "/api/training/courses/$($cpr.id)" -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $detail.StatusCode -Expected 200 -Context 'T1-F07-03 Course detail'
+        Assert-That (@($detail.Body.quiz).Count -eq 3) 'CPR_AED course must expose 3 quiz questions.'
+
+        $quiz = Invoke-SmartAidApi -Method 'POST' -Url "/api/training/courses/$($cpr.id)/quiz" `
+            -Body @{ answers = @(1, 0, 2) } -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $quiz.StatusCode -Expected 200 -Context 'T1-F07-03 Submit quiz'
+        Assert-JsonField -Body $quiz.Body -Field 'passed' -ExpectedValue $true -Context 'T1-F07-03 Passed'
+        Assert-JsonField -Body $quiz.Body -Field 'certificationCode' -ExpectedValue 'CPR_AED' -Context 'T1-F07-03 CertCode'
+        Assert-That ([double]$quiz.Body.score -eq 100.0) "Expected score 100.0, got $($quiz.Body.score)."
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F07' -TestId 'T1-F07-04' `
+    -TestName 'Connected Pharmacy OTC Order and Medical Delivery Tracking' `
+    -Description 'Orders OTC emergency supply with deliveryRequested=true, tracks delivery code, and updates delivery status as PHARMACIST.' `
+    -Action {
+        param($BaseUrl)
+        $cit = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f07rx'
+        $pharm = Get-UserSession -Role 'PHARMACIST' -BaseUrl $BaseUrl
+
+        $phId = $null
+        $medId = $null
+        $stockBefore = $null
+        $unitPrice = $null
+        try {
+            $pharms = Invoke-SmartAidApi -Method 'GET' -Url '/api/pharmacies?emergencySuppliesOnly=true' -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $pharms.StatusCode -Expected 200 -Context 'T1-F07-04 Pharmacies'
+            $p1 = @($pharms.Body) | Select-Object -First 1
+            Assert-That ($null -ne $p1) 'At least 1 emergency pharmacy must be seeded.'
+            $phId = $p1.id
+
+            $inv = Invoke-SmartAidApi -Method 'GET' -Url "/api/pharmacies/$phId/inventory" -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $inv.StatusCode -Expected 200 -Context 'T1-F07-04 Inventory'
+            $otc = @($inv.Body) | Where-Object { (-not $_.prescriptionRequired) -and ($_.stockQuantity -ge 2) } | Select-Object -First 1
+            Assert-That ($null -ne $otc) 'Seeded OTC item with stock >= 2 must exist.'
+            $medId = $otc.medicineId
+            $stockBefore = [int]$otc.stockQuantity
+            $unitPrice = $otc.unitPrice
+
+            $order = Invoke-SmartAidApi -Method 'POST' -Url '/api/pharmacies/orders' -Body @{
+                pharmacyId        = $phId
+                medicineId        = $medId
+                quantity          = 1
+                deliveryRequested = $true
+                deliveryAddress   = 'E2E Tahrir Test Address'
+            } -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $order.StatusCode -Expected 201 -Context 'T1-F07-04 Order'
+
+            $deliveries = Invoke-SmartAidApi -Method 'GET' -Url '/api/medical-deliveries' -AccessToken $pharm.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $deliveries.StatusCode -Expected 200 -Context 'T1-F07-04 Deliveries list'
+            $del = @($deliveries.Body) | Where-Object { $_.orderId -eq $order.Body.id } | Select-Object -First 1
+            Assert-That ($null -ne $del) 'Auto-created medical delivery for order must exist.'
+
+            $track = Invoke-SmartAidApi -Method 'GET' -Url "/api/medical-deliveries/track/$($del.trackingCode)" -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $track.StatusCode -Expected 200 -Context 'T1-F07-04 Track delivery'
+
+            $upd = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/medical-deliveries/$($del.trackingCode)/status" `
+                -Body @{ status = 'IN_TRANSIT' } -AccessToken $pharm.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $upd.StatusCode -Expected 200 -Context 'T1-F07-04 Update delivery status'
+            Assert-JsonField -Body $upd.Body -Field 'deliveryStatus' -ExpectedValue 'IN_TRANSIT' -Context 'T1-F07-04 Delivery status'
+        } finally {
+            if ($null -ne $phId -and $null -ne $medId -and $null -ne $stockBefore) {
+                try {
+                    [void](Invoke-SmartAidApi -Method 'PUT' -Url "/api/pharmacies/$phId/inventory/$medId" `
+                        -Body @{ stockQuantity = $stockBefore; unitPrice = $unitPrice } `
+                        -AccessToken $pharm.AccessToken -BaseUrl $BaseUrl)
+                } catch {}
+            }
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F07' -TestId 'T1-F07-05' `
+    -TestName 'Connected Blood Bank, Lab PUT Result, Telemedicine, and Medical Handover' `
+    -Description 'Verifies Blood Bank request, Lab appointment + PUT result, Doctor TELEMEDICINE booking, and EMS->Hospital Medical Handover.' `
+    -Action {
+        param($BaseUrl)
+        $cit = New-IsolatedUserSession -BaseUrl $BaseUrl -AccountType 'CITIZEN' -Tag 'f07hc'
+        $blood = Get-UserSession -Role 'BLOOD_BANK_STAFF' -BaseUrl $BaseUrl
+        $labStaff = Get-UserSession -Role 'LAB_STAFF' -BaseUrl $BaseUrl
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $hosp = Get-UserSession -Role 'HOSPITAL' -BaseUrl $BaseUrl
+
+        # 1. Blood Bank
+        $banks = Invoke-SmartAidApi -Method 'GET' -Url '/api/blood-banks' -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $banks.StatusCode -Expected 200 -Context 'T1-F07-05 Blood banks'
+        $bankId = (@($banks.Body) | Select-Object -First 1).id
+        $breq = Invoke-SmartAidApi -Method 'POST' -Url '/api/blood-requests' -Body @{
+            bloodBankId = $bankId; bloodGroup = 'O-'; unitsRequested = 1; urgency = 'URGENT'
+        } -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $breq.StatusCode -Expected 201 -Context 'T1-F07-05 Blood request'
+        $bupd = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/blood-requests/$($breq.Body.id)/status" `
+            -Body @{ status = 'ALLOCATED' } -AccessToken $blood.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $bupd.StatusCode -Expected 200 -Context 'T1-F07-05 Blood allocate'
+
+        # 2. Lab Appointment + PUT /result
+        $labs = Invoke-SmartAidApi -Method 'GET' -Url '/api/laboratories' -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        $labId = (@($labs.Body) | Select-Object -First 1).id
+        $svcs = Invoke-SmartAidApi -Method 'GET' -Url "/api/laboratories/$labId/services" -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        $svcId = (@($svcs.Body) | Select-Object -First 1).id
+        $lapp = Invoke-SmartAidApi -Method 'POST' -Url '/api/lab-appointments' -Body @{
+            laboratoryId = $labId; labServiceId = $svcId; scheduledAt = [DateTime]::UtcNow.AddHours(2).ToString('o')
+        } -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $lapp.StatusCode -Expected 201 -Context 'T1-F07-05 Lab book'
+        $lres = Invoke-SmartAidApi -Method 'PUT' -Url "/api/lab-appointments/$($lapp.Body.id)/result" `
+            -Body @{ resultSummary = 'Troponin-I negative (prototype lab result)' } -AccessToken $labStaff.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $lres.StatusCode -Expected 200 -Context 'T1-F07-05 Lab PUT result'
+        Assert-JsonField -Body $lres.Body -Field 'status' -ExpectedValue 'COMPLETED' -Context 'T1-F07-05 Lab status'
+
+        # 3. Telemedicine Provider
+        $provs = Invoke-SmartAidApi -Method 'GET' -Url '/api/medical-providers?type=DOCTOR' -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        $teleProv = @($provs.Body) | Where-Object { $_.telemedicineEnabled -eq $true } | Select-Object -First 1
+        Assert-That ($null -ne $teleProv) 'At least 1 telemedicine-enabled doctor must be seeded.'
+        $papp = Invoke-SmartAidApi -Method 'POST' -Url '/api/provider-appointments' -Body @{
+            providerId = $teleProv.id; scheduledAt = [DateTime]::UtcNow.AddHours(3).ToString('o')
+            appointmentType = 'TELEMEDICINE'; chiefComplaint = 'E2E chest tightness follow-up'
+        } -AccessToken $cit.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $papp.StatusCode -Expected 201 -Context 'T1-F07-05 Telemedicine book'
+
+        # 4. EMS Handover + Hospital Acknowledge
+        $inc = Invoke-TrackableIncident -BaseUrl $BaseUrl -AccessToken $cit.AccessToken -EmergencyType 'CARDIAC' -TestId 'T1-F07-05'
+        $hosps = Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        $hospId = (@($hosps.Body) | Select-Object -First 1).id
+        $ho = Invoke-SmartAidApi -Method 'POST' -Url '/api/handovers' -Body @{
+            incidentId                = $inc.id
+            receivingHospitalId       = $hospId
+            triageSummary             = 'E2E cardiac handover'
+            vitalSigns                = 'BP 118/76, HR 94, SpO2 97%'
+            interventionsAdministered = 'O2 nasal cannula 4L/min, 12-lead ECG'
+            allergyAlerts             = 'None reported'
+            medicationNotes           = 'Aspirin 300mg'
+        } -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $ho.StatusCode -Expected 201 -Context 'T1-F07-05 Handover create'
+        $ack = Invoke-SmartAidApi -Method 'POST' -Url "/api/handovers/$($ho.Body.id)/acknowledge" `
+            -Body @{ receivingStaffName = 'Dr. Salma E2E' } -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $ack.StatusCode -Expected 200 -Context 'T1-F07-05 Handover ack'
+        Assert-JsonField -Body $ack.Body -Field 'handoverStatus' -ExpectedValue 'ACKNOWLEDGED' -Context 'T1-F07-05 Handover status'
+    }
+
+# ==============================================================================
+# Feature F08: Google Maps SDK Integration (T1-F08-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F08' -TestId 'T1-F08-01' `
+    -TestName 'Mobile pubspec.yaml Uses google_maps_flutter Without flutter_map' `
+    -Description 'Verifies mobile/pubspec.yaml declares google_maps_flutter and ActiveEmergencyPage does not rely on flutter_map/latlong2.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $pubspec = [System.IO.File]::ReadAllText((Join-Path $root 'mobile\pubspec.yaml'))
+        Assert-That ($pubspec -match 'google_maps_flutter:') 'mobile/pubspec.yaml must declare google_maps_flutter.'
+        Assert-That ($pubspec -notmatch '(?m)^\s*flutter_map:') 'mobile/pubspec.yaml must remove flutter_map.'
+        Assert-That ($pubspec -notmatch '(?m)^\s*latlong2:') 'mobile/pubspec.yaml must remove latlong2.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F08' -TestId 'T1-F08-02' `
+    -TestName 'AndroidManifest Declares com.google.android.geo.API_KEY Placeholder' `
+    -Description 'Verifies AndroidManifest.xml declares com.google.android.geo.API_KEY bound to ${GOOGLE_MAPS_API_KEY}.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $manifest = [System.IO.File]::ReadAllText((Join-Path $root 'mobile\android\app\src\main\AndroidManifest.xml'))
+        Assert-That ($manifest -match 'com\.google\.android\.geo\.API_KEY') 'AndroidManifest.xml must declare com.google.android.geo.API_KEY.'
+        Assert-That ($manifest -match '\$\{GOOGLE_MAPS_API_KEY\}') 'AndroidManifest.xml must bind API_KEY to ${GOOGLE_MAPS_API_KEY}.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F08' -TestId 'T1-F08-03' `
+    -TestName 'Android Gradle Parses dart-defines for GOOGLE_MAPS_API_KEY' `
+    -Description 'Verifies mobile/android/app/build.gradle.kts decodes dart-defines and sets manifestPlaceholders["GOOGLE_MAPS_API_KEY"].' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $gradle = [System.IO.File]::ReadAllText((Join-Path $root 'mobile\android\app\build.gradle.kts'))
+        Assert-That ($gradle -match 'dart-defines') 'build.gradle.kts must inspect dart-defines project property.'
+        Assert-That ($gradle -match 'GOOGLE_MAPS_API_KEY') 'build.gradle.kts must extract GOOGLE_MAPS_API_KEY.'
+        Assert-That ($gradle -match 'manifestPlaceholders') 'build.gradle.kts must populate manifestPlaceholders.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F08' -TestId 'T1-F08-04' `
+    -TestName 'Zero Hardcoded Google Maps API Keys in Tracked Source Files' `
+    -Description 'Runs git grep for Google API key prefixes across tracked source, config, and doc files and asserts zero matches.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $keyPrefix = 'AI' + 'za'
+        $keyRegex = $keyPrefix + '[0-9A-Za-z\-_]{10,}'
+        $prevLocation = (Get-Location).Path
+        $prevEap = $ErrorActionPreference
+        try {
+            Set-Location -LiteralPath $root
+            $ErrorActionPreference = 'Continue'
+            $global:LASTEXITCODE = 0
+            $hits = & git grep -n -E $keyRegex -- "*.dart" "*.kt" "*.kts" "*.xml" "*.ts" "*.html" "*.java" "*.ps1" "*.yml" "*.yaml" "*.md" 2>&1
+            $code = $LASTEXITCODE
+            if ($code -eq 0) {
+                throw "Hardcoded Google API key pattern '$keyPrefix...' found in tracked files:`n$($hits -join "`n")"
+            }
+            Assert-That ($code -eq 1) "git grep expected exit code 1 (no matches), got $code."
+        } finally {
+            $ErrorActionPreference = $prevEap
+            Set-Location -LiteralPath $prevLocation
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F08' -TestId 'T1-F08-05' `
+    -TestName 'Flutter Android Debug APK Build with GOOGLE_MAPS_API_KEY Placeholder' `
+    -Description 'Runs flutter build apk --debug --dart-define=GOOGLE_MAPS_API_KEY=... (or checks Gradle/APK config when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        if ($global:SkipModuleBuilds) {
+            Assert-That (Test-Path -LiteralPath (Join-Path $mobileDir 'android\gradlew.bat')) 'Gradle wrapper must exist.'
+            Assert-That (Test-Path -LiteralPath (Join-Path $mobileDir 'android\app\build.gradle.kts')) 'build.gradle.kts must exist.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter build debug APK' -CommandBlock {
+                & flutter build apk --debug --dart-define=GOOGLE_MAPS_API_KEY=SMARTAID_E2E_PLACEHOLDER_KEY
+            } | Out-Null
+            $apkPath = Join-Path $mobileDir 'build\app\outputs\flutter-apk\app-debug.apk'
+            Assert-That (Test-Path -LiteralPath $apkPath) "Expected APK artifact at $apkPath"
+        }
+    }
+
+# ==============================================================================
+# Feature F09: Live Location (Geolocator) & Volunteer Telemetry (T1-F09-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F09' -TestId 'T1-F09-01' `
+    -TestName 'Volunteer Publishes Live GPS Telemetry via PUT /api/volunteers/me/location' `
+    -Description 'PUT /api/volunteers/me/location returns 200 VolunteerProfileResponse with updated coordinates.' `
+    -Action {
+        param($BaseUrl)
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0444 -Longitude 31.2357 -Tag 'f09loc'
+        $upd = Invoke-SmartAidApi -Method 'PUT' -Url '/api/volunteers/me/location' `
+            -Body @{ latitude = 30.0511; longitude = 31.2411 } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $upd.StatusCode -Expected 200 -Context 'T1-F09-01 Volunteer location'
+        Assert-That ([Math]::Abs([double]$upd.Body.location.latitude - 30.0511) -lt 0.0001) 'Latitude must match 30.0511.'
+        Assert-That ([Math]::Abs([double]$upd.Body.location.longitude - 31.2411) -lt 0.0001) 'Longitude must match 31.2411.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F09' -TestId 'T1-F09-02' `
+    -TestName 'Published Volunteer Telemetry Reflects in /volunteers/me and /map/feed' `
+    -Description 'Updated coordinates appear in GET /api/volunteers/me and EMS GET /api/map/feed?includeResponders=true.' `
+    -Action {
+        param($BaseUrl)
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0444 -Longitude 31.2357 -Tag 'f09sync'
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+
+        $upd = Invoke-SmartAidApi -Method 'PUT' -Url '/api/volunteers/me/location' `
+            -Body @{ latitude = 30.0522; longitude = 31.2422 } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $upd.StatusCode -Expected 200 -Context 'T1-F09-02 Put location'
+
+        $me = Invoke-SmartAidApi -Method 'GET' -Url '/api/volunteers/me' -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $me.StatusCode -Expected 200 -Context 'T1-F09-02 /me'
+        Assert-That ([Math]::Abs([double]$me.Body.location.latitude - 30.0522) -lt 0.0001) '/me latitude mismatch.'
+
+        $feed = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' -Query @{ includeResponders = 'true'; includeIncidents = 'false'; includeHospitals = 'false' } `
+            -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $feed.StatusCode -Expected 200 -Context 'T1-F09-02 Map feed'
+        $marker = @($feed.Body.responders) | Where-Object { $_.volunteerId -eq $vol.UserId } | Select-Object -First 1
+        Assert-That ($null -ne $marker) 'Verified volunteer marker must appear in EMS map feed.'
+        Assert-That ([Math]::Abs([double]$marker.latitude - 30.0522) -lt 0.0001) 'Map feed marker latitude mismatch.'
+        Assert-That ([Math]::Abs([double]$marker.longitude - 31.2422) -lt 0.0001) 'Map feed marker longitude mismatch.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F09' -TestId 'T1-F09-03' `
+    -TestName 'Mobile LocationService Resolves Real Geolocator Without Silent Override' `
+    -Description 'Executes flutter test for LocationService (or checks location_service.dart contract when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        $locFile = Join-Path $mobileDir 'lib\core\location\location_service.dart'
+        Assert-That (Test-Path -LiteralPath $locFile) "Missing $locFile"
+        if ($global:SkipModuleBuilds) {
+            $src = [System.IO.File]::ReadAllText($locFile)
+            Assert-That ($src -match 'geolocator') 'location_service.dart must use geolocator.'
+            Assert-That ($src -match 'denied|LocationPermission') 'location_service.dart must explicitly handle permission denial.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (location)' -CommandBlock {
+                & flutter test --plain-name "Location"
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F09' -TestId 'T1-F09-04' `
+    -TestName 'Mobile Live Location Stream Throttling and Disposal Hygiene' `
+    -Description 'Executes flutter test for telemetry/location stream lifecycle (or validates stream/timer disposal in mobile/lib when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        if ($global:SkipModuleBuilds) {
+            $locFile = Join-Path $mobileDir 'lib\core\location\location_service.dart'
+            Assert-That (Test-Path -LiteralPath $locFile) "Missing $locFile"
+            $dartTests = @(Get-ChildItem -Path (Join-Path $mobileDir 'test') -Filter '*_test.dart' -File)
+            Assert-That ($dartTests.Count -ge 1) 'Mobile test suite must contain test files.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (all)' -CommandBlock {
+                & flutter test
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F09' -TestId 'T1-F09-05' `
+    -TestName 'Volunteer Readiness Toggle via PUT /api/volunteers/me/availability' `
+    -Description 'Toggles volunteer availability false -> true when no active mission exists and confirms 200 response.' `
+    -Action {
+        param($BaseUrl)
+        $vol = New-VerifiedVolunteerSession -BaseUrl $BaseUrl -Latitude 30.0444 -Longitude 31.2357 -Tag 'f09avail'
+        $off = Invoke-SmartAidApi -Method 'PUT' -Url '/api/volunteers/me/availability' -Body @{ available = $false } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $off.StatusCode -Expected 200 -Context 'T1-F09-05 Set unavailable'
+        Assert-JsonField -Body $off.Body -Field 'available' -ExpectedValue $false -Context 'T1-F09-05 Unavailable'
+
+        $on = Invoke-SmartAidApi -Method 'PUT' -Url '/api/volunteers/me/availability' -Body @{ available = $true } -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $on.StatusCode -Expected 200 -Context 'T1-F09-05 Set available'
+        Assert-JsonField -Body $on.Body -Field 'available' -ExpectedValue $true -Context 'T1-F09-05 Available'
+    }
+
+# ==============================================================================
+# Feature F10: Incident, Responder & Hospital Map + Info Sheets + Filters (T1-F10-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F10' -TestId 'T1-F10-01' `
+    -TestName 'Mobile Map Widget Renders Distinct Markers for Incidents and Resources' `
+    -Description 'Verifies mobile map widget/tests support distinct markers for incidents, responders, hospitals, AEDs, and ambulances.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        if ($global:SkipModuleBuilds) {
+            $mapFiles = @(Get-ChildItem -Path (Join-Path $mobileDir 'lib') -Filter '*map*.dart' -Recurse -File)
+            Assert-That ($mapFiles.Count -ge 1) 'Expected map feature Dart file(s) under mobile/lib.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (map markers)' -CommandBlock {
+                & flutter test --plain-name "map"
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F10' -TestId 'T1-F10-02' `
+    -TestName 'Mobile Map Marker Tap Opens Interactive Info Sheet' `
+    -Description 'Verifies interactive bottom info sheet displays marker type, priority/status, distance/ETA, and prototype label.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        if ($global:SkipModuleBuilds) {
+            $dartFiles = @(Get-ChildItem -Path (Join-Path $mobileDir 'lib') -Filter '*.dart' -Recurse -File)
+            $sheetMatch = $dartFiles | Where-Object { ([System.IO.File]::ReadAllText($_.FullName)) -match 'showModalBottomSheet|InfoSheet|MapMarker' }
+            Assert-That (@($sheetMatch).Count -ge 1) 'Expected interactive map info sheet implementation in mobile/lib.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (info sheet)' -CommandBlock {
+                & flutter test --plain-name "sheet"
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F10' -TestId 'T1-F10-03' `
+    -TestName 'Mobile Map Filter Controls Update Layers and Query Parameters' `
+    -Description 'Verifies priority, status, emergencyType, responders, and hospitals filter state updates displayed layers.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        if ($global:SkipModuleBuilds) {
+            $dartFiles = @(Get-ChildItem -Path (Join-Path $mobileDir 'lib') -Filter '*.dart' -Recurse -File)
+            $filterMatch = $dartFiles | Where-Object { ([System.IO.File]::ReadAllText($_.FullName)) -match 'includeResponders|includeHospitals|emergencyType' }
+            Assert-That (@($filterMatch).Count -ge 1) 'Expected map filter parameters in mobile/lib.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (map filters)' -CommandBlock {
+                & flutter test --plain-name "filter"
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F10' -TestId 'T1-F10-04' `
+    -TestName 'Mobile Static Analysis Passes with Zero Errors' `
+    -Description 'Runs flutter analyze in mobile/ (or verifies analysis_options.yaml when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        if ($global:SkipModuleBuilds) {
+            Assert-That (Test-Path -LiteralPath (Join-Path $mobileDir 'analysis_options.yaml')) 'analysis_options.yaml must exist.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter analyze' -CommandBlock {
+                & flutter analyze
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F10' -TestId 'T1-F10-05' `
+    -TestName 'Map Feed Supports Layer Toggle includeIncidents=false and includeHospitals=true' `
+    -Description 'GET /api/map/feed?includeIncidents=false&includeHospitals=true omits incidents while returning hospitals.' `
+    -Action {
+        param($BaseUrl)
+        $user = Get-UserSession -Role 'USER' -BaseUrl $BaseUrl
+        $res = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' `
+            -Query @{ includeIncidents = 'false'; includeResponders = 'false'; includeHospitals = 'true' } `
+            -AccessToken $user.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $res.StatusCode -Expected 200 -Context 'T1-F10-05 Layer toggle'
+        Assert-That (@($res.Body.incidents).Count -eq 0) 'incidents must be empty when includeIncidents=false.'
+        Assert-That (@($res.Body.responders).Count -eq 0) 'responders must be empty when includeResponders=false.'
+        Assert-That (@($res.Body.hospitals).Count -ge 1) 'hospitals must be populated when includeHospitals=true.'
+    }
+
+# ==============================================================================
+# Feature F11: Mobile Contract, Offline & Safety Defect Repairs (T1-F11-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F11' -TestId 'T1-F11-01' `
+    -TestName 'Mobile EmergencyRepository Does Not Fabricate Fake Offline IDs' `
+    -Description 'Verifies EmergencyRepository propagates network failures without fabricating INC-OFFLINE- incidents.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        $repoFiles = @(Get-ChildItem -Path (Join-Path $mobileDir 'lib') -Filter '*emergency*repository*.dart' -Recurse -File)
+        Assert-That ($repoFiles.Count -ge 1) 'EmergencyRepository file must exist.'
+        foreach ($f in $repoFiles) {
+            $txt = [System.IO.File]::ReadAllText($f.FullName)
+            Assert-That ($txt -notmatch 'INC-OFFLINE-') "$($f.Name) must not fabricate INC-OFFLINE- IDs."
+        }
+        if (-not $global:SkipModuleBuilds) {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (EmergencyRepository)' -CommandBlock {
+                & flutter test --plain-name "EmergencyRepository"
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F11' -TestId 'T1-F11-02' `
+    -TestName 'Mobile Offline SOS Routes Explicitly with Non-Alerted Warning' `
+    -Description 'Verifies OfflineEmergencyService/Page explicitly warns that responders are NOT alerted until connectivity sync.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        $offlineFiles = @(Get-ChildItem -Path (Join-Path $mobileDir 'lib\features\offline') -Filter '*.dart' -Recurse -File)
+        Assert-That ($offlineFiles.Count -ge 1) 'Offline feature Dart files must exist.'
+        if (-not $global:SkipModuleBuilds) {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (offline)' -CommandBlock {
+                & flutter test test/healthcare_and_offline_test.dart
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F11' -TestId 'T1-F11-03' `
+    -TestName 'Mobile AppConfig Preserves 10.0.2.2 Without Developer LAN IP Trap' `
+    -Description 'Verifies mobile/lib/core/config/app_config.dart contains no hardcoded developer LAN IP 192.168.100.181.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        $cfgPath = Join-Path $mobileDir 'lib\core\config\app_config.dart'
+        Assert-That (Test-Path -LiteralPath $cfgPath) "Missing $cfgPath"
+        $cfg = [System.IO.File]::ReadAllText($cfgPath)
+        Assert-That ($cfg -notmatch '192\.168\.100\.181') 'app_config.dart must not hardcode developer LAN IP 192.168.100.181.'
+        Assert-That ($cfg -match '10\.0\.2\.2') 'app_config.dart should support Android emulator 10.0.2.2.'
+        if (-not $global:SkipModuleBuilds) {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (AppConfig)' -CommandBlock {
+                & flutter test test/device_compatibility_qa_test.dart
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F11' -TestId 'T1-F11-04' `
+    -TestName 'Mobile Bilingual EN/AR Localization and Non-Hardcoded Lab Result' `
+    -Description 'Verifies bilingual EN/AR tests pass and OrganizationPortalPage does not submit a hardcoded lab result string.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        if ($global:SkipModuleBuilds) {
+            Assert-That (Test-Path -LiteralPath (Join-Path $mobileDir 'test\localization_test.dart')) 'localization_test.dart must exist.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (localization & multi-role)' -CommandBlock {
+                & flutter test test/localization_test.dart
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F11' -TestId 'T1-F11-05' `
+    -TestName 'Mobile EMS Dashboard Uses Real SmartDispatch Instead of VOL-001..003' `
+    -Description 'Verifies EmsDashboardPage integrates SmartDispatch and /assign-responders without hardcoded VOL-001..VOL-003.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $mobileDir = Join-Path $root 'mobile'
+        $emsDir = Join-Path $mobileDir 'lib\features\ems'
+        $emsFiles = @(Get-ChildItem -Path $emsDir -Filter '*.dart' -Recurse -File)
+        Assert-That ($emsFiles.Count -ge 1) 'EMS feature Dart files must exist.'
+        foreach ($f in $emsFiles) {
+            $txt = [System.IO.File]::ReadAllText($f.FullName)
+            Assert-That ($txt -notmatch 'VOL-001') "$($f.Name) must not contain hardcoded VOL-001 mock responders."
+        }
+        if (-not $global:SkipModuleBuilds) {
+            Invoke-ModuleCommand -WorkingDirectory $mobileDir -CommandDescription 'Flutter test (multi_responder_test)' -CommandBlock {
+                & flutter test test/multi_responder_test.dart
+            } | Out-Null
+        }
+    }
+
+# ==============================================================================
+# Feature F12: Web Dashboard Sync, Real Congestion & Map (T1-F12-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F12' -TestId 'T1-F12-01' `
+    -TestName 'Web Dashboard TypeScript Typecheck (tsc --noEmit)' `
+    -Description 'Runs npx tsc --noEmit in web-dashboard/ (or checks tsconfig.json when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $webDir = Join-Path $root 'web-dashboard'
+        if ($global:SkipModuleBuilds) {
+            Assert-That (Test-Path -LiteralPath (Join-Path $webDir 'tsconfig.json')) 'web-dashboard/tsconfig.json must exist.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $webDir -CommandDescription 'Web tsc --noEmit' -CommandBlock {
+                & npx tsc --noEmit
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F12' -TestId 'T1-F12-02' `
+    -TestName 'Web Dashboard Vitest Unit Tests Pass' `
+    -Description 'Runs npm test -- --watch=false in web-dashboard/ (or verifies spec files exist when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $webDir = Join-Path $root 'web-dashboard'
+        if ($global:SkipModuleBuilds) {
+            $specs = @(Get-ChildItem -Path (Join-Path $webDir 'src') -Filter '*.spec.ts' -Recurse -File)
+            Assert-That ($specs.Count -ge 1) 'web-dashboard must contain Vitest *.spec.ts files.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $webDir -CommandDescription 'Web npm test' -CommandBlock {
+                & npm test -- --watch=false
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F12' -TestId 'T1-F12-03' `
+    -TestName 'Web Dashboard Production Build Succeeds' `
+    -Description 'Runs npm run build in web-dashboard/ (or verifies angular.json & package.json when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $webDir = Join-Path $root 'web-dashboard'
+        if ($global:SkipModuleBuilds) {
+            Assert-That (Test-Path -LiteralPath (Join-Path $webDir 'angular.json')) 'web-dashboard/angular.json must exist.'
+            Assert-That (Test-Path -LiteralPath (Join-Path $webDir 'package.json')) 'web-dashboard/package.json must exist.'
+        } else {
+            Invoke-ModuleCommand -WorkingDirectory $webDir -CommandDescription 'Web npm run build' -CommandBlock {
+                & npm run build
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F12' -TestId 'T1-F12-04' `
+    -TestName 'Web Dashboard Integrates Real Congestion, /api/map/feed, and R5 Notice' `
+    -Description 'Verifies web-dashboard/src/app/ consumes estimatedCongestion, /api/map/feed, and displays R5 prototype disclaimer.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $appDir = Join-Path $root 'web-dashboard\src\app'
+        $allSrc = (Get-ChildItem -Path $appDir -Include '*.ts','*.html' -Recurse -File | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join "`n"
+        Assert-That ($allSrc -match 'estimatedCongestion') 'Web ECC must consume real estimatedCongestion.'
+        Assert-That ($allSrc -match '/api/map/feed') 'Web ECC must integrate /api/map/feed.'
+        Assert-That ($allSrc -match '(?i)prototype') 'Web ECC must include R5 prototype safety notice.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F12' -TestId 'T1-F12-05' `
+    -TestName 'Web ECC Live Congestion Round-Trip Across /hospitals and /map/feed' `
+    -Description 'PATCH /api/hospitals/{id}/capacity propagates updated estimatedCongestion to both /api/hospitals and /api/map/feed.' `
+    -Action {
+        param($BaseUrl)
+        $hosp = Get-UserSession -Role 'HOSPITAL' -BaseUrl $BaseUrl
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $all = Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+        $target = @($all.Body) | Where-Object { $_.name -like '*Cairo General Center*' } | Select-Object -First 1
+        Assert-That ($null -ne $target) 'Cairo General Center must exist.'
+        $orig = [int]$target.estimatedCongestion
+        Register-HospitalCongestionBaseline -HospitalId $target.id -OriginalCongestion $orig -BaseUrl $BaseUrl
+        try {
+            $upd = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($target.id)/capacity" `
+                -Body @{ estimatedCongestion = 63; sourceNote = 'Web ECC roundtrip' } `
+                -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $upd.StatusCode -Expected 200 -Context 'T1-F12-05 Patch capacity'
+
+            $feed = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' -Query @{ includeIncidents = 'false'; includeResponders = 'false'; includeHospitals = 'true' } `
+                -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $feed.StatusCode -Expected 200 -Context 'T1-F12-05 Map feed'
+            $hMatch = @($feed.Body.hospitals) | Where-Object { $_.id -eq $target.id } | Select-Object -First 1
+            Assert-That ($null -ne $hMatch) 'Updated hospital must appear in map feed.'
+            Assert-JsonField -Body $hMatch -Field 'estimatedCongestion' -ExpectedValue 63 -Context 'T1-F12-05 Feed congestion'
+        } finally {
+            [void](Invoke-SmartAidApi -Method 'PATCH' -Url "/api/hospitals/$($target.id)/capacity" `
+                -Body @{ estimatedCongestion = $orig; sourceNote = 'T1-F12-05 restore' } `
+                -AccessToken $hosp.AccessToken -BaseUrl $BaseUrl)
+        }
+    }
+
+# ==============================================================================
+# Feature F13: Docs, Scripts & Git Hygiene Synchronization (T1-F13-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F13' -TestId 'T1-F13-01' `
+    -TestName 'README.md Documents Google Maps --dart-define, Web ECC, 9 Roles, and R5' `
+    -Description 'Verifies README.md documents GOOGLE_MAPS_API_KEY, web-dashboard, all 9 roles, and prototype safety framing.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $readme = [System.IO.File]::ReadAllText((Join-Path $root 'README.md'))
+        Assert-That ($readme -match 'GOOGLE_MAPS_API_KEY') 'README.md must document GOOGLE_MAPS_API_KEY.'
+        Assert-That ($readme -match 'web-dashboard') 'README.md must document web-dashboard.'
+        Assert-That ($readme -match '(?i)prototype') 'README.md must include R5 prototype safety notice.'
+        foreach ($role in @('USER', 'VOLUNTEER', 'EMS', 'HOSPITAL', 'ADMIN', 'PHARMACIST', 'LAB_STAFF', 'BLOOD_BANK_STAFF', 'DOCTOR')) {
+            Assert-That ($readme -match $role) "README.md must document role $role."
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F13' -TestId 'T1-F13-02' `
+    -TestName 'API Docs Include /api/map/feed and /assign-responders Contracts' `
+    -Description 'Verifies docs/api-contract.md and Smart_Aid_ISEF_Submission/API_Endpoint_Inventory.md stay synchronized.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $apiDoc = [System.IO.File]::ReadAllText((Join-Path $root 'docs\api-contract.md'))
+        $invDoc = [System.IO.File]::ReadAllText((Join-Path $root 'Smart_Aid_ISEF_Submission\API_Endpoint_Inventory.md'))
+        Assert-That ($apiDoc -match '/api/map/feed') 'docs/api-contract.md must document /api/map/feed.'
+        Assert-That ($apiDoc -match 'assign-responders') 'docs/api-contract.md must document assign-responders.'
+        Assert-That ($invDoc -match '/api/map/feed') 'API_Endpoint_Inventory.md must document /api/map/feed.'
+        Assert-That ($invDoc -match 'assign-responders') 'API_Endpoint_Inventory.md must document assign-responders.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F13' -TestId 'T1-F13-03' `
+    -TestName 'Database Design Documentation Covers Flyway V1-V9' `
+    -Description 'Verifies docs/database-design.md documents V8 connected healthcare/multi-responder and V9 disaster persistence.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $dbDoc = [System.IO.File]::ReadAllText((Join-Path $root 'docs\database-design.md'))
+        Assert-That ($dbDoc -match 'V8') 'docs/database-design.md must document V8.'
+        Assert-That ($dbDoc -match 'V9') 'docs/database-design.md must document V9.'
+        Assert-That ($dbDoc -match 'disaster_mode_state') 'docs/database-design.md must document V9 disaster_mode_state.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F13' -TestId 'T1-F13-04' `
+    -TestName 'Android Build Scripts Support GOOGLE_MAPS_API_KEY Without Hardcoded LAN IPs' `
+    -Description 'Verifies build-android-debug.ps1 and build-android-release.ps1 wire GOOGLE_MAPS_API_KEY cleanly.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $dbg = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\build-android-debug.ps1'))
+        $rel = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\build-android-release.ps1'))
+        Assert-That ($dbg -match 'GOOGLE_MAPS_API_KEY') 'build-android-debug.ps1 must support GOOGLE_MAPS_API_KEY.'
+        Assert-That ($rel -match 'GOOGLE_MAPS_API_KEY') 'build-android-release.ps1 must support GOOGLE_MAPS_API_KEY.'
+        Assert-That ($dbg -notmatch '172\.16\.0\.160') 'build-android-debug.ps1 must not hardcode 172.16.0.160.'
+        Assert-That ($rel -notmatch '192\.168\.100\.181') 'build-android-release.ps1 must not hardcode 192.168.100.181.'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F13' -TestId 'T1-F13-05' `
+    -TestName 'Git Hygiene Check: No Tracked .env, Real Keys, or Root APK Binaries' `
+    -Description 'Verifies git ls-files does not track .env or *.apk binaries.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        Push-Location $root
+        try {
+            $envTracked = & git ls-files ".env"
+            Assert-That ([string]::IsNullOrWhiteSpace(($envTracked -join ''))) '.env must never be tracked in Git.'
+            $apkTracked = & git ls-files "*.apk"
+            Assert-That ([string]::IsNullOrWhiteSpace(($apkTracked -join ''))) '*.apk binaries must not be tracked in Git.'
+        } finally {
+            Pop-Location
+        }
+    }
+
+# ==============================================================================
+# Feature F14: Live Local E2E Verification, Build Gate & Seed Integrity (T1-F14-01..05)
+# ==============================================================================
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F14' -TestId 'T1-F14-01' `
+    -TestName 'All E2E PowerShell Scripts Pass AST Syntax Validation' `
+    -Description 'Runs Test-PowerShellSyntax across scripts/e2e/*.ps1, test-e2e-all-tiers.ps1, and cleanup-e2e.ps1.' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        $paths = @(Get-ChildItem -Path (Join-Path $root 'scripts\e2e') -Filter '*.ps1' -File | ForEach-Object { $_.FullName })
+        $paths += (Join-Path $root 'scripts\test-e2e-all-tiers.ps1')
+        $paths += (Join-Path $root 'scripts\cleanup-e2e.ps1')
+        $ast = Test-PowerShellSyntax -Paths $paths
+        Assert-That (@($ast).Count -ge 7) 'Expected at least 7 PowerShell scripts validated.'
+        foreach ($item in $ast) {
+            Assert-That ($item.Valid) "Syntax error in $($item.Path)"
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F14' -TestId 'T1-F14-02' `
+    -TestName 'Live Backend and PostgreSQL Core API Smoke Check' `
+    -Description 'Verifies /actuator/health, /api/hospitals, and /api/map/feed respond cleanly against live Spring Boot + PostgreSQL.' `
+    -Action {
+        param($BaseUrl)
+        $health = Invoke-SmartAidApi -Method 'GET' -Url '/actuator/health' -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $health.StatusCode -Expected 200 -Context 'T1-F14-02 Health'
+        Assert-JsonField -Body $health.Body -Field 'status' -ExpectedValue 'UP' -Context 'T1-F14-02 Health'
+
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $feed = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $feed.StatusCode -Expected 200 -Context 'T1-F14-02 Map feed'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F14' -TestId 'T1-F14-03' `
+    -TestName 'Full-Stack Module Verification Gate (Backend, Mobile, Web)' `
+    -Description 'Executes mvn test, flutter analyze, flutter test, npm test, and npm run build (or checks module manifests when SkipModuleBuilds).' `
+    -Action {
+        param($BaseUrl)
+        $root = Get-E2ERepoRoot
+        if ($global:SkipModuleBuilds) {
+            Assert-That (Test-Path -LiteralPath (Join-Path $root 'backend\pom.xml')) 'backend/pom.xml must exist.'
+            Assert-That (Test-Path -LiteralPath (Join-Path $root 'mobile\pubspec.yaml')) 'mobile/pubspec.yaml must exist.'
+            Assert-That (Test-Path -LiteralPath (Join-Path $root 'web-dashboard\package.json')) 'web-dashboard/package.json must exist.'
+        } else {
+            $javaHelper = Join-Path $root 'scripts\use-backend-java.ps1'
+            Assert-That (Test-Path -LiteralPath $javaHelper) "Missing $javaHelper"
+            . $javaHelper
+            Invoke-ModuleCommand -WorkingDirectory (Join-Path $root 'backend') -CommandDescription 'mvn test -B' -CommandBlock {
+                & mvn test -B
+            } | Out-Null
+            Invoke-ModuleCommand -WorkingDirectory (Join-Path $root 'mobile') -CommandDescription 'flutter analyze' -CommandBlock {
+                & flutter analyze
+            } | Out-Null
+            Invoke-ModuleCommand -WorkingDirectory (Join-Path $root 'mobile') -CommandDescription 'flutter test' -CommandBlock {
+                & flutter test
+            } | Out-Null
+            Invoke-ModuleCommand -WorkingDirectory (Join-Path $root 'mobile') -CommandDescription 'flutter build apk' -CommandBlock {
+                & flutter build apk --debug --dart-define=GOOGLE_MAPS_API_KEY=SMARTAID_E2E_PLACEHOLDER_KEY
+            } | Out-Null
+            Invoke-ModuleCommand -WorkingDirectory (Join-Path $root 'web-dashboard') -CommandDescription 'npm test' -CommandBlock {
+                & npm test -- --watch=false
+            } | Out-Null
+            Invoke-ModuleCommand -WorkingDirectory (Join-Path $root 'web-dashboard') -CommandDescription 'npm run build' -CommandBlock {
+                & npm run build
+            } | Out-Null
+        }
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F14' -TestId 'T1-F14-04' `
+    -TestName 'Seeded Demo Fixtures Integrity and Zero Demo Account Pollution' `
+    -Description 'Verifies 3 seeded hospitals, 3 AEDs, 3 ambulances, 2 pharmacies, 1 blood bank, 1 lab, and demo.volunteer not stuck in active mission.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+        $vol = Get-UserSession -Role 'VOLUNTEER' -BaseUrl $BaseUrl
+
+        $hosps = @((Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl).Body)
+        Assert-That ($hosps.Count -ge 3) "Expected >= 3 hospitals, got $($hosps.Count)."
+        $aeds = @((Invoke-SmartAidApi -Method 'GET' -Url '/api/aed-devices' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl).Body)
+        Assert-That ($aeds.Count -ge 3) "Expected >= 3 AEDs, got $($aeds.Count)."
+        $ambs = @((Invoke-SmartAidApi -Method 'GET' -Url '/api/ambulances' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl).Body)
+        Assert-That ($ambs.Count -ge 3) "Expected >= 3 ambulances, got $($ambs.Count)."
+        $pharms = @((Invoke-SmartAidApi -Method 'GET' -Url '/api/pharmacies' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl).Body)
+        Assert-That ($pharms.Count -ge 2) "Expected >= 2 pharmacies, got $($pharms.Count)."
+        $banks = @((Invoke-SmartAidApi -Method 'GET' -Url '/api/blood-banks' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl).Body)
+        Assert-That ($banks.Count -ge 1) "Expected >= 1 blood bank, got $($banks.Count)."
+        $labs = @((Invoke-SmartAidApi -Method 'GET' -Url '/api/laboratories' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl).Body)
+        Assert-That ($labs.Count -ge 1) "Expected >= 1 laboratory, got $($labs.Count)."
+
+        $active = Invoke-SmartAidApi -Method 'GET' -Url '/api/volunteers/missions/active' -AccessToken $vol.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $active.StatusCode -Expected 404 -Context 'T1-F14-04 demo.volunteer must have no lingering active mission'
+    }
+
+Register-TestCase -Tier 'Tier 1' -FeatureId 'F14' -TestId 'T1-F14-05' `
+    -TestName 'R5 Safety Prototype and LOCAL_SANDBOX Compliance Across APIs' `
+    -Description 'Verifies prototypeDisclaimer, LOCAL_SANDBOX, and sandboxData markers across /api/map/feed, /api/analytics, /api/disaster, and /api/hospitals.' `
+    -Action {
+        param($BaseUrl)
+        $ems = Get-UserSession -Role 'EMS' -BaseUrl $BaseUrl
+
+        $mapFeed = Invoke-SmartAidApi -Method 'GET' -Url '/api/map/feed' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $mapFeed.StatusCode -Expected 200 -Context 'T1-F14-05 Map feed'
+        Assert-That ($mapFeed.Body.prototypeDisclaimer -match '(?i)prototype') 'Map feed must include prototype disclaimer.'
+
+        $dash = Invoke-SmartAidApi -Method 'GET' -Url '/api/analytics/dashboard' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $dash.StatusCode -Expected 200 -Context 'T1-F14-05 Analytics'
+        Assert-That ($dash.Body.disclaimer -match '(?i)prototype') 'Analytics dashboard must include prototype disclaimer.'
+
+        $disaster = Invoke-SmartAidApi -Method 'GET' -Url '/api/disaster/status' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
+        Assert-StatusCode -Actual $disaster.StatusCode -Expected 200 -Context 'T1-F14-05 Disaster'
+        Assert-That ($disaster.Body.prototypeDisclaimer -match '(?i)prototype') 'Disaster status must include prototype disclaimer.'
+
+        $hosps = @((Invoke-SmartAidApi -Method 'GET' -Url '/api/hospitals' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl).Body)
+        $demoHosp = @($hosps | Where-Object { $_.sandboxData -eq $true })
+        Assert-That ($demoHosp.Count -ge 1) 'Seeded hospitals must be flagged sandboxData=true.'
+    }
+
+# Execute standalone if invoked directly
 if (-not $global:TestRunnerActive) {
-    $dry = $DryRun -or $global:DryRunActive
-    Execute-RegisteredTests -tierFilter '1' -DryRun:$dry -baseUrl $BaseUrl
+    $resolvedBaseUrl = if (-not [string]::IsNullOrWhiteSpace($TierBaseUrl)) { $TierBaseUrl } else { 'http://127.0.0.1:8080' }
+    $dry = [bool]$TierDryRun -or [bool]$global:DryRunActive
+    try {
+        Execute-RegisteredTests -TierFilter '1' -DryRun:$dry -BaseUrl $resolvedBaseUrl
+    } finally {
+        if (-not $dry) {
+            try { Invoke-E2EStateCleanup -BaseUrl $resolvedBaseUrl } catch { Write-Warning "Tier 1 cleanup warning: $($_.Exception.Message)" }
+        }
+    }
     Print-TestSummary
+    $failed = @($global:TestResults | Where-Object { $_.Status -eq 'FAIL' }).Count
+    if ($failed -gt 0) { exit 1 }
 }

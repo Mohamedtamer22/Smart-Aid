@@ -426,6 +426,47 @@ class AppLocalizations {
       'refreshLocation': 'Refresh GPS',
       'locationAcquired': 'High-precision GPS acquired',
       'exactLocation': 'Exact Location',
+
+      // Live Map, Filters, Offline & Safety (M2)
+      'liveMap': 'Live Emergency Map',
+      'mapFilters': 'Map Filters',
+      'showIncidents': 'Incidents',
+      'showResponders': 'Responders',
+      'showHospitals': 'Hospitals',
+      'showAeds': 'AED Devices',
+      'showAmbulances': 'Ambulances',
+      'radiusFilter': 'Proximity Radius',
+      'allDistances': 'All distances',
+      'recenter': 'My Location',
+      'viewOnMap': 'View on Map',
+      'openFullMap': 'Open Live Map',
+      'gpsDisabled': 'Location services (GPS) are turned off.',
+      'permissionDeniedForever':
+          'Location permission permanently denied. Enable it in app settings.',
+      'openSettings': 'Settings',
+      'lastKnownLocation': 'Approximate location (last known)',
+      'congestionLevel': 'Congestion',
+      'sandboxNotice': 'DEMO • LOCAL_SANDBOX prototype data',
+      'prototypeMapDisclaimer':
+          'Prototype map view — not live traffic routing or certified dispatch.',
+      'noMarkersMatchFilters': 'No markers match the current filters.',
+      'queueOfflineDraft': 'Queue Offline Draft (Not Alerted Until Synced)',
+      'offlineDraftNotAlertedNotice':
+          'Safety Notice: Responders are NOT alerted until queued drafts are synced online. Offline mode cannot guarantee live EMS dispatch. Call local emergency services directly when cellular voice is available.',
+      'serverUnreachable':
+          'Could not reach the Smart Aid server. Check your server URL or use Offline Aid & SOS Queue.',
+      'openOfflineAid': 'Offline Aid & SOS Queue',
+      'noRecommendationsFound':
+          'No verified available responders found right now.',
+      'taskNotesOptional': 'Task notes (optional)',
+      'publishLabResult': 'Publish Lab Result',
+      'labResultSummaryLabel': 'Result Summary',
+      'insertSandboxSample': 'Insert [LOCAL_SANDBOX PROTOTYPE] Sample',
+      'prototypeBannerGeneral':
+          'Safety Notice: Smart Aid is a software coordination prototype — not a certified medical device, diagnostic tool, or replacement for official emergency services.',
+      'pendingHandovers': 'Pending Handovers',
+      'acknowledge': 'Acknowledge',
+      'telemetryActive': 'Live responder telemetry active',
     },
     'ar': {
       'appName': 'سمارت إيد',
@@ -822,6 +863,47 @@ class AppLocalizations {
       'refreshLocation': 'تحديث الموقع',
       'locationAcquired': 'تم تحديد موقعك بدقة 100%',
       'exactLocation': 'الموقع الدقيق',
+
+      // Live Map, Filters, Offline & Safety (M2)
+      'liveMap': 'خريطة الطوارئ الحية',
+      'mapFilters': 'تصفية الخريطة',
+      'showIncidents': 'الحالات',
+      'showResponders': 'المستجيبون',
+      'showHospitals': 'المستشفيات',
+      'showAeds': 'أجهزة الصدمات',
+      'showAmbulances': 'سيارات الإسعاف',
+      'radiusFilter': 'نطاق البحث',
+      'allDistances': 'جميع المسافات',
+      'recenter': 'موقعي',
+      'viewOnMap': 'عرض على الخريطة',
+      'openFullMap': 'فتح الخريطة الحية',
+      'gpsDisabled': 'خدمات الموقع (GPS) غير مفعّلة.',
+      'permissionDeniedForever':
+          'تم رفض إذن الموقع نهائياً. يرجى تفعيله من إعدادات التطبيق.',
+      'openSettings': 'الإعدادات',
+      'lastKnownLocation': 'موقع تقريبي (آخر موقع معروف)',
+      'congestionLevel': 'نسبة الازدحام',
+      'sandboxNotice': 'عرض تجريبي • بيانات محاكاة محلية',
+      'prototypeMapDisclaimer':
+          'خريطة نموذجية للعرض — ليست توجيهاً مرورياً حياً أو بديلاً عن الطوارئ الرسمية.',
+      'noMarkersMatchFilters': 'لا توجد عناصر تطابق عوامل التصفية الحالية.',
+      'queueOfflineDraft':
+          'حفظ مسودة دون إنترنت (لا يُنبه المستجيبون حتى المزامنة)',
+      'offlineDraftNotAlertedNotice':
+          'تنبيه أمان: لا يتم إشعار المستجيبين أو فرق الإسعاف حتى تتم مزامنة البلاغ عند توفر الإنترنت. اتصل بالطوارئ المحلية مباشرة عند توفر الشبكة الخلوية.',
+      'serverUnreachable':
+          'تعذّر الاتصال بخادم سمارت إيد. تحقّق من رابط الخادم أو استخدم الإسعافات وحفظ المسودة دون إنترنت.',
+      'openOfflineAid': 'الإسعافات والمسودة دون إنترنت',
+      'noRecommendationsFound': 'لا يوجد مستجيبون متاحون ومعتمدون حالياً.',
+      'taskNotesOptional': 'ملاحظات المهمة (اختياري)',
+      'publishLabResult': 'نشر نتيجة التحليل',
+      'labResultSummaryLabel': 'ملخص نتيجة التحليل',
+      'insertSandboxSample': 'إدراج نموذج تجريبي [LOCAL_SANDBOX PROTOTYPE]',
+      'prototypeBannerGeneral':
+          'تنبيه أمان: سمارت إيد نموذج برمجي تجريبي لتنسيق الاستجابة، وليس جهازاً طبياً معتمداً أو بديلاً عن خدمات الطوارئ الرسمية.',
+      'pendingHandovers': 'التسليمات المعلقة',
+      'acknowledge': 'تأكيد الاستلام',
+      'telemetryActive': 'تتبع موقع المستجيب المباشر نشط',
     },
   };
 }

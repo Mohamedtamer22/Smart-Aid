@@ -97,7 +97,7 @@ An independent technical audit and ISEF submission package was generated in `Sma
 - **Files Audited:** 366 source/config/asset files across backend, mobile, database, docs, and scripts.
 - **Test Verification Re-run:** Backend 20/20 PASS, Mobile 54/54 PASS, E2E 14/14 PASS.
 - **Submission Package:** 26 deliverables (audit reports, matrices, presentation, abstract, poster template).
-- **Purged Claims:** "40% faster response" and "85% triage accuracy" removed as unverified.
+- **Purged Claims:** Unverified speed and diagnostic-accuracy percentages from legacy drafts were removed; triage is documented strictly as deterministic rule-based priority scoring.
 - **F03 Gap:** `uq_emergency_responses_incident` UNIQUE constraint limits to one volunteer per incident.
 - **F06 Gap:** Offline mode not implemented — displays error banner only.
 - **F09–F13 Gap:** Pharmacy, Lab, Blood Bank, Medical Services, Delivery — not implemented.

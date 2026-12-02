@@ -8,32 +8,21 @@ final notificationsRepositoryProvider = Provider<NotificationsRepository>(
 
 class NotificationsController extends AsyncNotifier<List<AppNotification>> {
   @override
-  Future<List<AppNotification>> build() async {
-    final repo = ref.read(notificationsRepositoryProvider);
-    _syncSilently(repo);
-    return repo.cachedOrFallbackNotifications();
-  }
-
-  void _syncSilently(NotificationsRepository repo) {
-    repo
-        .all()
-        .then((fresh) {
-          state = AsyncData(fresh);
-        })
-        .catchError((_) {});
-  }
+  Future<List<AppNotification>> build() async =>
+      ref.read(notificationsRepositoryProvider).all();
 
   Future<void> refresh() async {
+    state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(notificationsRepositoryProvider).all(),
     );
   }
 
   Future<void> markRead(String id) async {
-    final current = state.value;
-    if (current != null) {
+    final previous = state.value;
+    if (previous != null) {
       state = AsyncData([
-        for (final item in current)
+        for (final item in previous)
           if (item.id == id)
             AppNotification(
               id: item.id,
@@ -48,7 +37,10 @@ class NotificationsController extends AsyncNotifier<List<AppNotification>> {
     try {
       await ref.read(notificationsRepositoryProvider).markRead(id);
     } catch (_) {
-      // Silent catch or background sync
+      if (previous != null) {
+        state = AsyncData(previous);
+      }
+      rethrow;
     }
   }
 }

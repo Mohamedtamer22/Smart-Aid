@@ -159,7 +159,7 @@ flowchart TD
     end
 
     API -->|JPA / SQL| DB[(PostgreSQL 18\n+ PostGIS)]
-    Migrations[Flyway migrations V1–V8] --> DB
+    Migrations[Flyway migrations V1–V9] --> DB
 ```
 
 The backend is organized as a **modular monolith**. PostgreSQL is the system of record, PostGIS provides geospatial data support, and Flyway manages schema evolution. The clients communicate with the backend API; they do not connect directly to the database.
@@ -170,10 +170,10 @@ The supported development setup is native on a single Windows machine. Docker an
 
 | Layer | Technologies |
 |---|---|
-| **Mobile** | Flutter, Dart, Riverpod, Dio, Flutter Secure Storage, Geolocator, Flutter Map, STOMP/WebSocket client |
-| **Web** | Angular 21, TypeScript, RxJS |
-| **Backend** | Java 21 runtime, Spring Boot 3.5.7, Spring Security, Spring Data JPA, Bean Validation, Spring WebSocket/STOMP, Actuator, Springdoc OpenAPI |
-| **Database** | PostgreSQL 18, PostGIS, Flyway migrations (V1–V8) |
+| **Mobile** | Flutter, Dart, Riverpod, Dio, Flutter Secure Storage, Geolocator, Google Maps (`google_maps_flutter`), STOMP/WebSocket client |
+| **Web** | Angular 21, TypeScript, RxJS, Spatial Map & Multi-Responder ECC Console (EN LTR / AR RTL) |
+| **Backend** | Java 17 bytecode target on JDK 21+ runtime, Spring Boot 3.5.7, Spring Security, Spring Data JPA, Bean Validation, Spring WebSocket/STOMP, Actuator, Springdoc OpenAPI |
+| **Database** | PostgreSQL 18, PostGIS, Flyway migrations (V1–V9) |
 | **Build and tooling** | Maven Wrapper, Flutter tooling, npm, PowerShell scripts, Git, Git LFS |
 
 ## Repository structure
@@ -239,7 +239,7 @@ Edit `.env` and set at least:
 - `DB_PASSWORD` — the same password used in `database/bootstrap.sql`.
 - `JWT_SECRET` — a strong random secret of at least 32 bytes.
 
-Keep `.env` local. It is intentionally excluded from version control. Values such as `MAP_API_KEY`, `NOTIFICATION_API_KEY`, and `AI_API_KEY` in `.env.example` are placeholders; they do not mean that an external provider integration is already active.
+Keep `.env` local. It is intentionally excluded from version control. Values such as `GOOGLE_MAPS_API_KEY`, `MAP_API_KEY`, `NOTIFICATION_API_KEY`, and `AI_API_KEY` in `.env.example` are placeholders; pass `GOOGLE_MAPS_API_KEY` at Flutter build/run time via `--dart-define=GOOGLE_MAPS_API_KEY=...` (see [Google Maps integration guide](docs/google-maps-integration.md)). No paid Routes, Directions, Places, or live traffic ETA APIs are enabled.
 
 ### 4. Start the backend
 
@@ -340,14 +340,23 @@ The following results are recorded in the repository's **V2 implementation verif
 
 These are dated verification results, not a guarantee that every environment will reproduce them unchanged. The 276-stage harness result was a dry run; the report explicitly distinguishes it from a live execution of the full suite against the native database and backend.
 
+### Platform RBAC Roles (9 Supported Accounts)
+
+All clients (Flutter Android/iOS/Desktop and Angular ECC Web Dashboard) enforce server-authorized roles stored in PostgreSQL `user_roles`:
+
+- `USER` (Citizen) · `VOLUNTEER` · `EMS` · `HOSPITAL` · `ADMIN` · `PHARMACIST` · `LAB_STAFF` · `BLOOD_BANK_STAFF` · `DOCTOR`
+
 ## Documentation and ISEF materials
 
 | Document | Description |
 |---|---|
 | [Architecture](docs/architecture.md) | System components and trust boundaries |
 | [Run from zero](docs/run-from-zero.md) | Detailed Windows setup guide |
+| [Setup & run](docs/SETUP_AND_RUN.md) | Environment setup, build, and local launch steps |
+| [Google Maps integration](docs/google-maps-integration.md) | `google_maps_flutter` configuration (`--dart-define`, Gradle, iOS, billing scope) |
 | [API contract](docs/api-contract.md) | API structure and conventions |
 | [Security review](docs/SECURITY_REVIEW.md) | Security and privacy review notes |
+| [Execution log](docs/agent/EXECUTION_LOG.md) | Verified command outputs, hashes, and hardware blockers |
 | [Smart ER](docs/smart-er.md) | Hospital recommendation logic |
 | [Smart Dispatch](docs/smart-dispatch.md) | Responder ranking and eligibility logic |
 | [Research plan](docs/research-plan.md) | Research framing and methodology |

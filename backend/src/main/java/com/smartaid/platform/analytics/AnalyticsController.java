@@ -1,5 +1,7 @@
 package com.smartaid.platform.analytics;
 
+import com.smartaid.platform.common.SandboxAdapterStatus;
+import java.util.List;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,5 +26,11 @@ public class AnalyticsController {
     @PreAuthorize("hasAnyRole('EMS', 'ADMIN')")
     public AnalyticsDtos.ResearchReport runComparison() {
         return analyticsService.runHospitalStrategiesComparison();
+    }
+
+    @GetMapping("/sandbox-status")
+    @PreAuthorize("isAuthenticated()")
+    public List<SandboxAdapterStatus> sandboxStatus() {
+        return analyticsService.sandboxAdapters();
     }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
+import '../map/live_map_page.dart';
 import 'resource_controller.dart';
 
 class NearbyResourcesPage extends ConsumerStatefulWidget {
@@ -49,6 +50,13 @@ class _NearbyResourcesPageState extends ConsumerState<NearbyResourcesPage> {
       appBar: AppBar(
         title: Text(l.text('resources')),
         actions: [
+          IconButton(
+            tooltip: l.text('liveMap'),
+            icon: const Icon(Icons.map_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),
+            ),
+          ),
           IconButton(
             tooltip: l.text('refresh'),
             icon: const Icon(Icons.refresh_rounded),
@@ -366,20 +374,48 @@ class _HospitalsList extends ConsumerWidget {
                     hospital.id,
                     l.isArabic,
                   );
+                  final congestion = hospital.estimatedCongestion;
+                  final badgeColor = hospital.verified
+                      ? (congestion != null && congestion >= 75
+                            ? AppTheme.emergencyRed
+                            : congestion != null && congestion >= 45
+                            ? AppTheme.warning
+                            : AppTheme.success)
+                      : AppTheme.warning;
+                  final statusLabel = congestion != null
+                      ? '${l.text('congestionLevel')} $congestion%'
+                      : (hospital.verified
+                            ? l.text('verified')
+                            : l.text('pendingVerification'));
+                  final metadataParts = <String>[
+                    if (hospital.sandboxData) 'DEMO • LOCAL_SANDBOX',
+                    if (hospital.specialties.isNotEmpty)
+                      hospital.specialties.take(2).join(', '),
+                    if (hospital.resources.isNotEmpty)
+                      hospital.resources.take(2).join(', '),
+                  ];
 
                   return _ResourceCard(
                     icon: Icons.local_hospital_rounded,
                     iconColor: AppTheme.blue,
                     title: headline,
-                    subTitle: subtitle,
+                    subTitle: metadataParts.isNotEmpty
+                        ? [
+                            if (subtitle != null && subtitle.isNotEmpty)
+                              subtitle,
+                            metadataParts.join(' • '),
+                          ].join(' — ')
+                        : subtitle,
                     location: locationDesc,
                     coordinates: l.format('hospitalCoordinates', {
                       'latitude': hospital.latitude.toStringAsFixed(4),
                       'longitude': hospital.longitude.toStringAsFixed(4),
                     }),
-                    statusBadge: l.text('verified'),
-                    badgeColor: AppTheme.success,
-                    extraTag: l.isArabic ? 'طوارئ 24/7' : '24/7 ER',
+                    statusBadge: statusLabel,
+                    badgeColor: badgeColor,
+                    extraTag: hospital.sandboxData
+                        ? 'DEMO • LOCAL_SANDBOX'
+                        : (l.isArabic ? 'طوارئ 24/7' : '24/7 ER'),
                     onCallPressed: () => _showEmergencyCallModal(
                       context: context,
                       title: headline,
@@ -396,6 +432,7 @@ class _HospitalsList extends ConsumerWidget {
                       latitude: hospital.latitude,
                       longitude: hospital.longitude,
                       isArabic: l.isArabic,
+                      showHospitals: true,
                     ),
                   );
                 },
@@ -518,6 +555,7 @@ class _AedsList extends ConsumerWidget {
                       latitude: aed.latitude,
                       longitude: aed.longitude,
                       isArabic: l.isArabic,
+                      showAeds: true,
                     ),
                   );
                 },
@@ -632,6 +670,7 @@ class _AmbulancesList extends ConsumerWidget {
                       latitude: amb.latitude ?? 30.0450,
                       longitude: amb.longitude ?? 31.2360,
                       isArabic: l.isArabic,
+                      showAmbulances: true,
                     ),
                   );
                 },
@@ -1029,7 +1068,11 @@ void _showDirectionsModal({
   required double latitude,
   required double longitude,
   required bool isArabic,
+  bool? showHospitals,
+  bool? showAeds,
+  bool? showAmbulances,
 }) {
+  final l = AppLocalizations.of(context);
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -1140,20 +1183,22 @@ void _showDirectionsModal({
             FilledButton.icon(
               onPressed: () {
                 Navigator.of(ctx).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      isArabic
-                          ? 'جاري إرسال الإحداثيات لخريطة الاستجابة السريعة...'
-                          : 'Sending destination coordinates to response map...',
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => LiveMapPage(
+                      initialFocusLat: latitude,
+                      initialFocusLon: longitude,
+                      initialFocusLabel: title,
+                      initialShowHospitals: showHospitals,
+                      initialShowAeds: showAeds,
+                      initialShowAmbulances: showAmbulances,
                     ),
-                    backgroundColor: AppTheme.blue,
                   ),
                 );
               },
               icon: const Icon(Icons.map_rounded),
               label: Text(
-                isArabic ? 'بدء التوجيه الملاحي' : 'Start Navigation',
+                l.text('viewOnMap'),
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               style: FilledButton.styleFrom(

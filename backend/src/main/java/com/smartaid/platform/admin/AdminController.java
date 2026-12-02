@@ -1,6 +1,6 @@
 package com.smartaid.platform.admin;
 
-import com.smartaid.platform.smarter.Hospital;
+import com.smartaid.platform.smarter.HospitalDtos;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -68,12 +68,12 @@ public class AdminController {
     }
 
     @PostMapping("/hospitals")
-    public ResponseEntity<Hospital> createHospital(
+    public ResponseEntity<HospitalDtos.HospitalResponse> createHospital(
         @Valid @RequestBody AdminDtos.CreateHospitalRequest request,
         Authentication authentication
     ) {
         UUID adminId = (UUID) authentication.getPrincipal();
-        Hospital created = admin.createHospital(adminId, request);
+        HospitalDtos.HospitalResponse created = admin.createHospital(adminId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 

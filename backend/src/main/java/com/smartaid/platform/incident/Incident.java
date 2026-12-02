@@ -28,6 +28,10 @@ public class Incident {
     @Column(nullable = false) private double latitude;
     @Column(nullable = false) private double longitude;
     private String notes;
+    @Column(name = "triage_tag", length = 16) private String triageTag;
+    @Column(name = "triage_notes", length = 500) private String triageNotes;
+    @Column(name = "triage_updated_by") private UUID triageUpdatedBy;
+    @Column(name = "triage_updated_at") private Instant triageUpdatedAt;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     protected Incident() { }
@@ -47,6 +51,16 @@ public class Incident {
     public double getLatitude() { return latitude; }
     public double getLongitude() { return longitude; }
     public String getNotes() { return notes; }
+    public String getTriageTag() { return triageTag; }
+    public String getTriageNotes() { return triageNotes; }
+    public UUID getTriageUpdatedBy() { return triageUpdatedBy; }
+    public Instant getTriageUpdatedAt() { return triageUpdatedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public void moveTo(IncidentStatus status) { this.status = status; }
+    public void updateTriage(String tag, String notes, UUID actorId) {
+        this.triageTag = tag;
+        this.triageNotes = notes;
+        this.triageUpdatedBy = actorId;
+        this.triageUpdatedAt = Instant.now();
+    }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
@@ -27,6 +29,7 @@ class _OrganizationPortalPageState
     extends ConsumerState<OrganizationPortalPage> {
   bool _loading = true;
   String? _error;
+  Timer? _syncTimer;
 
   List<Map<String, dynamic>> _hospitals = const [];
   List<Map<String, dynamic>> _handovers = const [];
@@ -69,6 +72,19 @@ class _OrganizationPortalPageState
   void initState() {
     super.initState();
     _loadData();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _syncTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+        if (mounted && !_loading) {
+          _loadData(silent: true);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   Future<List<Map<String, dynamic>>> _getList(String path) async {
@@ -79,11 +95,13 @@ class _OrganizationPortalPageState
         .toList();
   }
 
-  Future<void> _loadData() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _loadData({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       switch (_primaryRole) {
         case 'HOSPITAL':
@@ -107,9 +125,18 @@ class _OrganizationPortalPageState
           break;
       }
     } catch (_) {
-      _error = 'Could not sync live data from server.';
+      if (mounted) {
+        final isAr = AppLocalizations.of(context).isArabic;
+        _error = isAr
+            ? 'تعذّر مزامنة البيانات المباشرة من الخادم.'
+            : 'Could not sync live data from server.';
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          if (!silent) _loading = false;
+        });
+      }
     }
   }
 
@@ -119,6 +146,7 @@ class _OrganizationPortalPageState
   }
 
   Future<void> _updateHospitalCapacity(String hospitalId, int pct) async {
+    final isAr = AppLocalizations.of(context).isArabic;
     try {
       await ref
           .read(apiClientProvider)
@@ -129,14 +157,23 @@ class _OrganizationPortalPageState
               'sourceNote': 'Mobile Hospital App',
             },
           );
-      _toast('Capacity updated to $pct% (synced to ECC)');
+      _toast(
+        isAr
+            ? 'تم تحديث نسبة الإشغال إلى $pct% (متزامن مع ECC)'
+            : 'Capacity updated to $pct% (synced to ECC)',
+      );
       await _loadData();
     } catch (_) {
-      _toast('Failed to update hospital capacity.');
+      _toast(
+        isAr
+            ? 'تعذّر تحديث سعة المستشفى.'
+            : 'Failed to update hospital capacity.',
+      );
     }
   }
 
   Future<void> _acknowledgeHandover(String handoverId) async {
+    final isAr = AppLocalizations.of(context).isArabic;
     try {
       await ref
           .read(apiClientProvider)
@@ -144,14 +181,21 @@ class _OrganizationPortalPageState
             '/api/handovers/$handoverId/acknowledge',
             data: {'receivingStaffName': widget.session.displayName},
           );
-      _toast('Handover acknowledged (synced to ECC)');
+      _toast(
+        isAr
+            ? 'تم تأكيد استلام الحالة (متزامن مع ECC)'
+            : 'Handover acknowledged (synced to ECC)',
+      );
       await _loadData();
     } catch (_) {
-      _toast('Failed to acknowledge handover.');
+      _toast(
+        isAr ? 'تعذّر تأكيد استلام الحالة.' : 'Failed to acknowledge handover.',
+      );
     }
   }
 
   Future<void> _updateOrderStatus(String orderId, String status) async {
+    final isAr = AppLocalizations.of(context).isArabic;
     try {
       await ref
           .read(apiClientProvider)
@@ -159,14 +203,19 @@ class _OrganizationPortalPageState
             '/api/pharmacies/orders/$orderId/status',
             data: {'status': status},
           );
-      _toast('Order updated to $status');
+      _toast(
+        isAr ? 'تم تحديث حالة الطلب إلى $status' : 'Order updated to $status',
+      );
       await _loadData();
     } catch (_) {
-      _toast('Failed to update order status.');
+      _toast(
+        isAr ? 'تعذّر تحديث حالة الطلب.' : 'Failed to update order status.',
+      );
     }
   }
 
   Future<void> _markDelivered(String trackingCode) async {
+    final isAr = AppLocalizations.of(context).isArabic;
     try {
       await ref
           .read(apiClientProvider)
@@ -174,14 +223,23 @@ class _OrganizationPortalPageState
             '/api/medical-deliveries/${Uri.encodeComponent(trackingCode)}/status',
             data: {'status': 'DELIVERED'},
           );
-      _toast('Delivery $trackingCode marked DELIVERED');
+      _toast(
+        isAr
+            ? 'تم تسجيل التوصيل $trackingCode كمكتمل'
+            : 'Delivery $trackingCode marked DELIVERED',
+      );
       await _loadData();
     } catch (_) {
-      _toast('Failed to update delivery status.');
+      _toast(
+        isAr
+            ? 'تعذّر تحديث حالة التوصيل.'
+            : 'Failed to update delivery status.',
+      );
     }
   }
 
   Future<void> _fulfillBloodRequest(String reqId) async {
+    final isAr = AppLocalizations.of(context).isArabic;
     try {
       await ref
           .read(apiClientProvider)
@@ -189,31 +247,104 @@ class _OrganizationPortalPageState
             '/api/blood-requests/$reqId/status',
             data: {'status': 'FULFILLED'},
           );
-      _toast('Blood request FULFILLED (synced to ECC)');
+      _toast(
+        isAr
+            ? 'تم تنفيذ طلب الدم (متزامن مع ECC)'
+            : 'Blood request FULFILLED (synced to ECC)',
+      );
       await _loadData();
     } catch (_) {
-      _toast('Failed to fulfill blood request.');
+      _toast(
+        isAr ? 'تعذّر تنفيذ طلب الدم.' : 'Failed to fulfill blood request.',
+      );
     }
   }
 
   Future<void> _publishLabResult(String appId) async {
+    final l = AppLocalizations.of(context);
+    final isAr = l.isArabic;
+    final controller = TextEditingController();
+    final submitted = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l.text('publishLabResult')),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l.text('prototypeBannerGeneral'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: controller,
+                  maxLines: 3,
+                  onChanged: (_) => setDialogState(() {}),
+                  decoration: InputDecoration(
+                    labelText: l.text('labResultSummaryLabel'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: () {
+                    controller.text = isAr
+                        ? '[LOCAL_SANDBOX PROTOTYPE] عينة تحليل مخبري تجريبية — ضمن النطاق المرجعي'
+                        : '[LOCAL_SANDBOX PROTOTYPE] Sample prototype lab summary — within reference range';
+                    setDialogState(() {});
+                  },
+                  icon: const Icon(Icons.science_outlined, size: 16),
+                  label: Text(l.text('insertSandboxSample')),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(l.text('cancel')),
+            ),
+            FilledButton(
+              onPressed: controller.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.of(ctx).pop(controller.text.trim()),
+              child: Text(l.text('publishLabResult')),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+
+    if (submitted == null || submitted.isEmpty) return;
+
     try {
       await ref
           .read(apiClientProvider)
           .put<Map<String, dynamic>>(
             '/api/lab-appointments/$appId/result',
-            data: {
-              'resultSummary': 'Verified Lab Panel Complete — Normal Range',
-            },
+            data: {'resultSummary': submitted},
           );
-      _toast('Lab result published (COMPLETED)');
+      _toast(
+        isAr
+            ? 'تم نشر نتيجة التحليل (COMPLETED)'
+            : 'Lab result published (COMPLETED)',
+      );
       await _loadData();
     } catch (_) {
-      _toast('Failed to publish lab result.');
+      _toast(
+        isAr ? 'تعذّر نشر نتيجة التحليل.' : 'Failed to publish lab result.',
+      );
     }
   }
 
   Future<void> _confirmAppointment(String appId) async {
+    final isAr = AppLocalizations.of(context).isArabic;
     try {
       await ref
           .read(apiClientProvider)
@@ -221,10 +352,14 @@ class _OrganizationPortalPageState
             '/api/provider-appointments/$appId/status',
             data: {'status': 'CONFIRMED'},
           );
-      _toast('Appointment CONFIRMED (synced to ECC)');
+      _toast(
+        isAr
+            ? 'تم تأكيد الموعد (متزامن مع ECC)'
+            : 'Appointment CONFIRMED (synced to ECC)',
+      );
       await _loadData();
     } catch (_) {
-      _toast('Failed to confirm appointment.');
+      _toast(isAr ? 'تعذّر تأكيد الموعد.' : 'Failed to confirm appointment.');
     }
   }
 
@@ -349,6 +484,33 @@ class _OrganizationPortalPageState
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    QaCard(
+                      color: AppTheme.sky,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            color: AppTheme.navyBlue,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              AppLocalizations.of(
+                                context,
+                              ).text('prototypeBannerGeneral'),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    color: AppTheme.navyBlue,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                             ),
                           ),
                         ],
@@ -583,7 +745,9 @@ class _OrganizationPortalPageState
               FilledButton.icon(
                 onPressed: () => _acknowledgeHandover(ho['id'].toString()),
                 icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                label: Text(isAr ? 'تأكيد استلام الحالة' : 'Acknowledge Handover'),
+                label: Text(
+                  isAr ? 'تأكيد استلام الحالة' : 'Acknowledge Handover',
+                ),
               ),
             ],
           ),
@@ -1079,6 +1243,71 @@ class _OrganizationPortalPageState
                       child: Text(isAr ? 'تأكيد' : 'Confirm'),
                     ),
                 ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    const SizedBox(height: 16),
+    SectionHeader(
+      title: isAr
+          ? 'التسليمات الطبية الواردة (${_handovers.length})'
+          : 'Pending Medical Handovers (${_handovers.length})',
+    ),
+    const SizedBox(height: 10),
+    if (_handovers.isEmpty)
+      QaCard(
+        child: EmptyState(
+          icon: Icons.check_circle_outline_rounded,
+          title: isAr ? 'لا توجد تسليمات معلقة' : 'No Pending Handovers',
+          message: isAr
+              ? 'جميع التسليمات الطبية الواردة تم استلامها.'
+              : 'All incoming medical handovers have been acknowledged.',
+        ),
+      ),
+    for (final ho in _handovers)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: QaCard(
+          borderColor: AppTheme.warning.withValues(alpha: 0.4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      ho['triageSummary']?.toString() ?? 'Medical Handover',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  StatusPill(
+                    label: isAr ? 'معلق' : 'PENDING',
+                    color: AppTheme.warning,
+                  ),
+                ],
+              ),
+              if ((ho['vitalSigns']?.toString() ?? '').isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  ho['vitalSigns'].toString(),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppTheme.charcoal,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0F766E),
+                ),
+                onPressed: () => _acknowledgeHandover(ho['id'].toString()),
+                icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                label: Text(isAr ? 'تأكيد الاستلام' : 'Acknowledge Handover'),
               ),
             ],
           ),

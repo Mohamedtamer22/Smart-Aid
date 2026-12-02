@@ -83,6 +83,7 @@ class VolunteerMultiResponderTest {
         profile.updateLocation(30.0450, 31.2360);
 
         when(profiles.findById(volunteerId)).thenReturn(Optional.of(profile));
+        when(profiles.findByIdForUpdate(volunteerId)).thenReturn(Optional.of(profile));
         when(certifications.hasValidCertification(eq(volunteerId), any())).thenReturn(true);
         when(skills.findSkillCodes(volunteerId)).thenReturn(List.of("CPR", "AED", "FIRST_AID"));
         when(responses.findFirstByVolunteerIdAndResponseStatusInOrderByCreatedAtDesc(eq(volunteerId), any()))

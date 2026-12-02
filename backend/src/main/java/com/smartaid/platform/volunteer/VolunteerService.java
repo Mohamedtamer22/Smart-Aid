@@ -44,10 +44,11 @@ public class VolunteerService {
     @Transactional
     public VolunteerDtos.VolunteerProfileResponse startOnboarding(UUID userId) {
         VolunteerProfile profile = profiles.findById(userId).orElseGet(() -> {
-            VolunteerProfile created = profiles.save(new VolunteerProfile(userId));
+            VolunteerProfile created = profiles.saveAndFlush(new VolunteerProfile(userId));
             audit.record(userId, "VOLUNTEER_PROFILE_REQUESTED", "VOLUNTEER_PROFILE", userId);
             return created;
         });
+        certifications.syncFromPassedTraining(userId);
         return toProfile(profile);
     }
 
@@ -100,7 +101,10 @@ public class VolunteerService {
 
     @Transactional
     public VolunteerDtos.MissionResponse accept(UUID userId, UUID incidentId) {
-        VolunteerProfile profile = requireProfile(userId);
+        // Lock incident before volunteer profile to match EmsService lock ordering and avoid deadlocks.
+        Incident incident = incidents.findByIdForUpdate(incidentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident was not found"));
+        VolunteerProfile profile = requireProfileForUpdate(userId);
         if (!eligible(profile)) {
             throw new ApiException(HttpStatus.CONFLICT, "VOLUNTEER_NOT_READY",
                     "A verified, available profile with a valid certification and location is required");
@@ -108,8 +112,6 @@ public class VolunteerService {
         if (activeResponse(userId).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "ACTIVE_MISSION", "Complete or cancel the active mission before accepting another incident");
         }
-        Incident incident = incidents.findByIdForUpdate(incidentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident was not found"));
         if ((incident.getStatus() != IncidentStatus.SEARCHING && incident.getStatus() != IncidentStatus.RESPONDER_ASSIGNED)
                 || responses.existsByIncidentIdAndVolunteerId(incidentId, userId)) {
             throw new ApiException(HttpStatus.CONFLICT, "INCIDENT_UNAVAILABLE", "This incident is no longer available for response");
@@ -147,11 +149,17 @@ public class VolunteerService {
         }
         response.moveTo(nextStatus);
         audit.record(userId, "VOLUNTEER_MISSION_" + nextStatus.name(), "EMERGENCY_RESPONSE", response.getId());
+        incidents.findById(response.getIncidentId()).ifPresent(incidentService::broadcastUpdate);
         return toMission(response);
     }
 
     private VolunteerProfile requireProfile(UUID userId) {
         return profiles.findById(userId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VOLUNTEER_PROFILE_NOT_FOUND",
+                "Complete volunteer onboarding before using volunteer features"));
+    }
+
+    private VolunteerProfile requireProfileForUpdate(UUID userId) {
+        return profiles.findByIdForUpdate(userId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VOLUNTEER_PROFILE_NOT_FOUND",
                 "Complete volunteer onboarding before using volunteer features"));
     }
 

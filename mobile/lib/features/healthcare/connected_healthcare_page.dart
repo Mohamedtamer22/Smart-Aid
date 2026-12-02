@@ -635,9 +635,9 @@ class _HealthcareServiceCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppTheme.charcoal,
-                      ),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: AppTheme.charcoal),
                     ),
                     const SizedBox(height: 2),
                     Text(

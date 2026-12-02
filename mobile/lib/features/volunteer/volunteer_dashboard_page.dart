@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/location/location_service.dart';
 import '../../core/network/api_client.dart';
@@ -10,10 +10,12 @@ import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/language_toggle_button.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
+import '../map/live_map_page.dart';
 import '../training/training_courses_page.dart';
 import 'nearby_incidents_page.dart';
 import 'volunteer_controller.dart';
 import 'volunteer_repository.dart';
+import 'volunteer_telemetry_controller.dart';
 
 class VolunteerDashboardPage extends ConsumerStatefulWidget {
   const VolunteerDashboardPage({super.key, required this.session});
@@ -27,6 +29,25 @@ class VolunteerDashboardPage extends ConsumerStatefulWidget {
 class _VolunteerDashboardPageState
     extends ConsumerState<VolunteerDashboardPage> {
   bool _working = false;
+  Timer? _syncTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted && !_working) {
+          ref.invalidate(volunteerDashboardProvider);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(volunteerDashboardProvider);
@@ -40,44 +61,30 @@ class _VolunteerDashboardPageState
   }
 
   Future<void> _shareLocation() async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        throw const _VolunteerLocationFailure(false);
-      }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        throw const _VolunteerLocationFailure(true);
-      }
-      final locationService = ref.read(locationServiceProvider);
-      final position = await locationService.getExactCurrentPosition(
-        timeLimit: const Duration(seconds: 15),
-      );
-      if (position == null) {
-        throw const _VolunteerLocationFailure(false);
-      }
-      await _run(
-        () => ref
-            .read(volunteerRepositoryProvider)
-            .updateLocation(position.latitude, position.longitude),
-      );
-    } on _VolunteerLocationFailure catch (failure) {
-      if (mounted) {
-        final l = AppLocalizations.of(context);
-        _showMessage(
-          failure.permissionDenied
-              ? l.text('permissionDenied')
-              : l.text('locationUnavailable'),
-        );
-      }
-    } on TimeoutException {
-      if (mounted) {
-        _showMessage(AppLocalizations.of(context).text('locationUnavailable'));
-      }
+    final locationService = ref.read(locationServiceProvider);
+    final result = await locationService.resolveCurrentLocation(
+      timeLimit: const Duration(seconds: 15),
+    );
+    if (!mounted) return;
+    final l = AppLocalizations.of(context);
+    if (!result.hasPosition) {
+      final msg = switch (result.status) {
+        LocationStatus.serviceDisabled => l.text('gpsDisabled'),
+        LocationStatus.permissionDenied => l.text('permissionDenied'),
+        LocationStatus.permissionDeniedForever => l.text(
+          'permissionDeniedForever',
+        ),
+        _ => l.text('locationUnavailable'),
+      };
+      _showMessage(msg);
+      return;
     }
+    final position = result.position!;
+    await _run(
+      () => ref
+          .read(volunteerRepositoryProvider)
+          .updateLocation(position.latitude, position.longitude),
+    );
   }
 
   Future<void> _updateMission(VolunteerMission mission, String status) async {
@@ -119,11 +126,34 @@ class _VolunteerDashboardPageState
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final dashboard = ref.watch(volunteerDashboardProvider);
+    final telemetry = ref.watch(volunteerTelemetryProvider);
+
+    ref.listen<AsyncValue<VolunteerDashboard>>(volunteerDashboardProvider, (
+      _,
+      next,
+    ) {
+      final data = next.value;
+      if (data != null) {
+        final shouldTrack =
+            data.profile.available || data.activeMission != null;
+        ref
+            .read(volunteerTelemetryProvider.notifier)
+            .syncDashboardState(shouldTrack: shouldTrack);
+      }
+    });
+
     return Scaffold(
       appBar: AppBar(
         title: Text(l.text('volunteerDashboard')),
         actions: [
           const LanguageToggleButton(isCompact: true),
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),
+            ),
+            icon: const Icon(Icons.map_outlined),
+            tooltip: l.text('liveMap'),
+          ),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -215,6 +245,7 @@ class _VolunteerDashboardPageState
                 _ProfileCard(
                   profile: data.profile,
                   working: _working,
+                  telemetryActive: telemetry.isTracking,
                   onAvailabilityChanged: _setAvailability,
                   onShareLocation: _shareLocation,
                 ),
@@ -317,11 +348,13 @@ class _ProfileCard extends StatelessWidget {
   const _ProfileCard({
     required this.profile,
     required this.working,
+    this.telemetryActive = false,
     required this.onAvailabilityChanged,
     required this.onShareLocation,
   });
   final VolunteerProfile profile;
   final bool working;
+  final bool telemetryActive;
   final ValueChanged<bool> onAvailabilityChanged;
   final VoidCallback onShareLocation;
 
@@ -366,6 +399,10 @@ class _ProfileCard extends StatelessWidget {
                 : l.text('locationShared'),
             good: profile.latitude != null,
           ),
+          if (telemetryActive) ...[
+            const SizedBox(height: 10),
+            StatusPill(label: l.text('telemetryActive'), color: AppTheme.blue),
+          ],
           if (profile.latitude == null) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
@@ -561,11 +598,6 @@ String _emergencyLabel(AppLocalizations l, String type) => switch (type) {
   'MEDICAL' => l.text('emergencyMedical'),
   _ => l.text('emergencyOther'),
 };
-
-class _VolunteerLocationFailure implements Exception {
-  const _VolunteerLocationFailure(this.permissionDenied);
-  final bool permissionDenied;
-}
 
 class _TrainingBannerCard extends StatelessWidget {
   const _TrainingBannerCard({required this.onOpen});

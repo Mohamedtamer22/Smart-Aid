@@ -12,7 +12,7 @@ class AppConfig {
   static String get defaultBaseUrl {
     if (_defaultEnvUrl.isNotEmpty) return _defaultEnvUrl;
     if (kIsWeb) return 'http://localhost:8080';
-    return 'http://192.168.100.181:8080';
+    return 'http://10.0.2.2:8080';
   }
 
   static String _currentBaseUrl = defaultBaseUrl;
@@ -26,11 +26,11 @@ class AppConfig {
       if (saved != null && saved.trim().isNotEmpty) {
         final trimmed = saved.trim();
         final uri = Uri.tryParse(trimmed);
-        final isValid = uri != null &&
+        final isValid =
+            uri != null &&
             (uri.isScheme('http') || uri.isScheme('https')) &&
             uri.host.isNotEmpty &&
-            (uri.host.contains('.') || uri.host == 'localhost') &&
-            !trimmed.contains('10.0.2.2');
+            (uri.host.contains('.') || uri.host == 'localhost');
         if (!isValid) {
           _currentBaseUrl = defaultBaseUrl;
           await prefs.remove(_prefKey);

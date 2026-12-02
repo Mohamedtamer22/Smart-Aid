@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
@@ -9,6 +11,7 @@ import '../analytics/analytics_page.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
 import '../disaster/disaster_management_page.dart';
+import '../map/live_map_page.dart';
 import '../resources/nearby_resources_page.dart';
 import 'ems_controller.dart';
 import 'ems_repository.dart';
@@ -24,6 +27,25 @@ class EmsDashboardPage extends ConsumerStatefulWidget {
 
 class _EmsDashboardPageState extends ConsumerState<EmsDashboardPage> {
   String? _assigningIncident;
+  Timer? _syncTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted && _assigningIncident == null) {
+          ref.invalidate(emsDashboardProvider);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _refresh() async {
     ref.invalidate(emsDashboardProvider);
@@ -64,10 +86,9 @@ class _EmsDashboardPageState extends ConsumerState<EmsDashboardPage> {
       builder: (ctx) => _MultiResponderDispatchSheet(
         incident: incident,
         onDispatch: (assignments) async {
-          await ref.read(emsRepositoryProvider).assignResponders(
-                incident.id,
-                assignments,
-              );
+          await ref
+              .read(emsRepositoryProvider)
+              .assignResponders(incident.id, assignments);
           await _refresh();
         },
       ),
@@ -92,6 +113,13 @@ class _EmsDashboardPageState extends ConsumerState<EmsDashboardPage> {
         title: Text(l.text('emsDashboard')),
         actions: [
           const LanguageToggleButton(isCompact: true),
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),
+            ),
+            icon: const Icon(Icons.map_outlined),
+            tooltip: l.text('liveMap'),
+          ),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
@@ -225,18 +253,32 @@ class _EmsDashboardPageState extends ConsumerState<EmsDashboardPage> {
                       child: OutlinedButton.icon(
                         onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) => const AnalyticsPage(),
+                            builder: (_) => const LiveMapPage(),
                           ),
                         ),
                         icon: const Icon(
-                          Icons.analytics,
-                          color: Colors.deepPurple,
+                          Icons.map_rounded,
+                          color: AppTheme.blue,
                           size: 18,
                         ),
-                        label: Text(l.text('analytics')),
+                        label: Text(l.text('liveMap')),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AnalyticsPage(),
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.analytics,
+                    color: Colors.deepPurple,
+                    size: 18,
+                  ),
+                  label: Text(l.text('analytics')),
                 ),
                 const SizedBox(height: 20),
                 SectionHeader(title: l.text('activeEmergencies')),
@@ -307,6 +349,15 @@ class _IncidentCard extends StatelessWidget {
     final actionable =
         incident.status == 'SEARCHING' ||
         incident.status == 'RESPONDER_ASSIGNED';
+    const eligibleMultiStatuses = {
+      'SEARCHING',
+      'RESPONDER_ASSIGNED',
+      'EMS_ASSIGNED',
+      'AMBULANCE_ASSIGNED',
+      'IN_TRANSIT',
+      'HOSPITAL_SELECTED',
+    };
+    final canMultiDispatch = eligibleMultiStatuses.contains(incident.status);
     final priorityColor = incident.priority == 'CRITICAL'
         ? AppTheme.emergencyRed
         : AppTheme.warning;
@@ -378,6 +429,8 @@ class _IncidentCard extends StatelessWidget {
                         label: Text(l.text('startEmsCoordination')),
                       ),
                       const SizedBox(height: 8),
+                    ],
+                    if (canMultiDispatch) ...[
                       OutlinedButton.icon(
                         onPressed: onMultiDispatch,
                         icon: const Icon(
@@ -396,6 +449,28 @@ class _IncidentCard extends StatelessWidget {
                       ),
                       label: Text(l.text('openSmartEr')),
                     ),
+                    if (incident.hasCoordinates) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => LiveMapPage(
+                              initialFocusLat: incident.latitude,
+                              initialFocusLon: incident.longitude,
+                              initialFocusLabel: _emergencyLabel(
+                                l,
+                                incident.emergencyType,
+                              ),
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.location_on_outlined,
+                          color: AppTheme.navy,
+                        ),
+                        label: Text(l.text('viewOnMap')),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -433,7 +508,7 @@ String _priorityLabel(AppLocalizations l, String priority) =>
       _ => l.text('unknown'),
     };
 
-class _MultiResponderDispatchSheet extends StatefulWidget {
+class _MultiResponderDispatchSheet extends ConsumerStatefulWidget {
   const _MultiResponderDispatchSheet({
     required this.incident,
     required this.onDispatch,
@@ -443,7 +518,7 @@ class _MultiResponderDispatchSheet extends StatefulWidget {
   final Future<void> Function(List<Map<String, String>> assignments) onDispatch;
 
   @override
-  State<_MultiResponderDispatchSheet> createState() =>
+  ConsumerState<_MultiResponderDispatchSheet> createState() =>
       _MultiResponderDispatchSheetState();
 }
 
@@ -454,6 +529,7 @@ class _ResponderSlot {
     required this.skills,
     required this.taskType,
     required this.etaMinutes,
+    required this.score,
     this.selected = true,
   });
 
@@ -462,64 +538,92 @@ class _ResponderSlot {
   final String skills;
   String taskType;
   final int etaMinutes;
+  final double score;
   bool selected;
 }
 
 class _MultiResponderDispatchSheetState
-    extends State<_MultiResponderDispatchSheet> {
-  bool _submitting = false;
+    extends ConsumerState<_MultiResponderDispatchSheet> {
+  static const List<String> _defaultTaskOrder = [
+    'PRIMARY_RESPONSE',
+    'TRIAGE_CPR_SUPPORT',
+    'AED_CROWD_CONTROL',
+  ];
 
-  late final List<_ResponderSlot> _slots;
+  bool _submitting = false;
+  String? _submitError;
+  final TextEditingController _notesController = TextEditingController();
+  final Map<String, bool> _selectedById = {};
+  final Map<String, String> _taskById = {};
 
   @override
-  void initState() {
-    super.initState();
-    _slots = [
-      _ResponderSlot(
-        id: 'VOL-001',
-        name: 'Ahmed Hassan',
-        skills: 'CPR / First Aid',
-        taskType: 'PRIMARY_RESPONSE',
-        etaMinutes: 4,
-        selected: true,
-      ),
-      _ResponderSlot(
-        id: 'VOL-002',
-        name: 'Sarah Mansour',
-        skills: 'BLS / Triage',
-        taskType: 'TRIAGE_CPR_SUPPORT',
-        etaMinutes: 6,
-        selected: true,
-      ),
-      _ResponderSlot(
-        id: 'VOL-003',
-        name: 'Mahmoud Ali',
-        skills: 'AED / Crowd Management',
-        taskType: 'AED_CROWD_CONTROL',
-        etaMinutes: 7,
-        selected: true,
-      ),
-    ];
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
   }
 
-  Future<void> _submit() async {
-    final selectedSlots = _slots.where((s) => s.selected).toList();
+  List<_ResponderSlot> _buildSlots(
+    List<SmartDispatchRecommendation> recommendations,
+  ) {
+    final slots = <_ResponderSlot>[];
+    for (var i = 0; i < recommendations.length && i < 3; i++) {
+      final rec = recommendations[i];
+      final defaultTask = _defaultTaskOrder[i % _defaultTaskOrder.length];
+      _selectedById.putIfAbsent(rec.responderId, () => true);
+      _taskById.putIfAbsent(rec.responderId, () => defaultTask);
+      slots.add(
+        _ResponderSlot(
+          id: rec.responderId,
+          name: rec.displayName,
+          skills: rec.matchingSkills.isNotEmpty
+              ? rec.matchingSkills.join(' / ')
+              : rec.reasons.join(' • '),
+          taskType: _taskById[rec.responderId]!,
+          etaMinutes: rec.etaMinutes,
+          score: rec.score,
+          selected: _selectedById[rec.responderId]!,
+        ),
+      );
+    }
+    return slots;
+  }
+
+  Future<void> _submit(List<_ResponderSlot> slots) async {
+    final selectedSlots = slots.where((s) => s.selected).toList();
     if (selectedSlots.isEmpty) return;
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _submitError = null;
+    });
     try {
+      final notes = _notesController.text.trim();
       final assignments = selectedSlots
-          .map((s) => {
-                'volunteerId': s.id,
-                'taskType': s.taskType,
-              })
+          .map(
+            (s) => <String, String>{
+              'volunteerId': s.id,
+              'taskType': s.taskType,
+              if (notes.isNotEmpty) 'taskNotes': notes,
+            },
+          )
           .toList();
       await widget.onDispatch(assignments);
       if (mounted) {
         Navigator.of(context).pop(true);
       }
+    } on ApiFailure catch (failure) {
+      if (mounted) {
+        final msg = failure.message ?? '';
+        setState(() {
+          _submitError = msg.isNotEmpty
+              ? msg
+              : AppLocalizations.of(context).text('emsActionFailed');
+        });
+      }
     } catch (_) {
       if (mounted) {
-        Navigator.of(context).pop(false);
+        setState(() {
+          _submitError = AppLocalizations.of(context).text('emsActionFailed');
+        });
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -527,17 +631,24 @@ class _MultiResponderDispatchSheetState
   }
 
   String _taskName(AppLocalizations l, String taskType) => switch (taskType) {
-        'PRIMARY_RESPONSE' => l.text('taskPrimaryResponse'),
-        'TRIAGE_CPR_SUPPORT' => l.text('taskTriageCprSupport'),
-        'AED_CROWD_CONTROL' => l.text('taskAedCrowdControl'),
-        _ => taskType,
-      };
+    'PRIMARY_RESPONSE' => l.text('taskPrimaryResponse'),
+    'TRIAGE_CPR_SUPPORT' => l.text('taskTriageCprSupport'),
+    'AED_CROWD_CONTROL' => l.text('taskAedCrowdControl'),
+    _ => taskType,
+  };
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final maxHeight = MediaQuery.of(context).size.height * 0.86;
+    final recsAsync = ref.watch(
+      smartDispatchRecommendationsProvider(widget.incident.id),
+    );
+    final slots = recsAsync.hasValue
+        ? _buildSlots(recsAsync.value!)
+        : const <_ResponderSlot>[];
+    final hasSelection = slots.any((s) => s.selected);
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
@@ -593,7 +704,7 @@ class _MultiResponderDispatchSheetState
                         ),
                       ),
                       Text(
-                        'DEMO • ${widget.incident.id} • ${_emergencyLabel(l, widget.incident.emergencyType)}',
+                        '${widget.incident.id} • ${_emergencyLabel(l, widget.incident.emergencyType)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall,
@@ -604,124 +715,210 @@ class _MultiResponderDispatchSheetState
               ],
             ),
             const SizedBox(height: 14),
+            if (_submitError != null) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.softRed,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppTheme.emergencyRed.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  _submitError!,
+                  style: const TextStyle(
+                    color: AppTheme.emergencyRed,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      l.text('assignedResponders'),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
+              child: recsAsync.when(
+                loading: () => const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 28),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+                error: (_, _) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        l.text('networkError'),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium,
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    ..._slots.map(
-                      (slot) => Card(
-                        elevation: 0,
-                        color: slot.selected
-                            ? AppTheme.blue.withValues(alpha: 0.05)
-                            : Colors.grey.shade50,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(
-                            color: slot.selected
-                                ? AppTheme.blue.withValues(alpha: 0.4)
-                                : Colors.grey.shade200,
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () => ref.invalidate(
+                          smartDispatchRecommendationsProvider(
+                            widget.incident.id,
                           ),
                         ),
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
+                        icon: const Icon(Icons.refresh),
+                        label: Text(l.text('retry')),
+                      ),
+                    ],
+                  ),
+                ),
+                data: (_) {
+                  if (slots.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Text(
+                        l.text('noRecommendationsFound'),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: AppTheme.textMuted,
+                        ),
+                      ),
+                    );
+                  }
+                  return SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          l.text('assignedResponders'),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
                           ),
-                          child: Row(
-                            children: [
-                              Checkbox(
-                                value: slot.selected,
-                                onChanged: (val) {
-                                  setState(() => slot.selected = val ?? false);
-                                },
+                        ),
+                        const SizedBox(height: 10),
+                        ...slots.map(
+                          (slot) => Card(
+                            elevation: 0,
+                            color: slot.selected
+                                ? AppTheme.blue.withValues(alpha: 0.05)
+                                : Colors.grey.shade50,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                color: slot.selected
+                                    ? AppTheme.blue.withValues(alpha: 0.4)
+                                    : Colors.grey.shade200,
                               ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      slot.name,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                    ),
-                                    Text(
-                                      '${slot.skills} • ETA ${slot.etaMinutes}m',
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    DropdownButton<String>(
-                                      value: slot.taskType,
-                                      isDense: true,
-                                      isExpanded: true,
-                                      underline: const SizedBox.shrink(),
-                                      items: [
-                                        DropdownMenuItem(
-                                          value: 'PRIMARY_RESPONSE',
-                                          child: Text(
-                                            _taskName(l, 'PRIMARY_RESPONSE'),
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                            ),
-                                          ),
+                            ),
+                            margin: const EdgeInsets.only(bottom: 10),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: slot.selected,
+                                    onChanged: (val) {
+                                      setState(() {
+                                        _selectedById[slot.id] = val ?? false;
+                                      });
+                                    },
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          slot.name,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.bold,
+                                              ),
                                         ),
-                                        DropdownMenuItem(
-                                          value: 'TRIAGE_CPR_SUPPORT',
-                                          child: Text(
-                                            _taskName(l, 'TRIAGE_CPR_SUPPORT'),
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                            ),
-                                          ),
+                                        Text(
+                                          '${slot.skills.isNotEmpty ? '${slot.skills} • ' : ''}ETA ${slot.etaMinutes}m • ${l.text('smartScore')} ${slot.score.toStringAsFixed(0)}',
+                                          style: theme.textTheme.bodySmall,
                                         ),
-                                        DropdownMenuItem(
-                                          value: 'AED_CROWD_CONTROL',
-                                          child: Text(
-                                            _taskName(l, 'AED_CROWD_CONTROL'),
-                                            style: const TextStyle(
-                                              fontSize: 12,
+                                        const SizedBox(height: 6),
+                                        DropdownButton<String>(
+                                          value: slot.taskType,
+                                          isDense: true,
+                                          isExpanded: true,
+                                          underline: const SizedBox.shrink(),
+                                          items: [
+                                            DropdownMenuItem(
+                                              value: 'PRIMARY_RESPONSE',
+                                              child: Text(
+                                                _taskName(
+                                                  l,
+                                                  'PRIMARY_RESPONSE',
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                ),
+                                              ),
                                             ),
-                                          ),
+                                            DropdownMenuItem(
+                                              value: 'TRIAGE_CPR_SUPPORT',
+                                              child: Text(
+                                                _taskName(
+                                                  l,
+                                                  'TRIAGE_CPR_SUPPORT',
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                            DropdownMenuItem(
+                                              value: 'AED_CROWD_CONTROL',
+                                              child: Text(
+                                                _taskName(
+                                                  l,
+                                                  'AED_CROWD_CONTROL',
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          onChanged: slot.selected
+                                              ? (newVal) {
+                                                  if (newVal != null) {
+                                                    setState(() {
+                                                      _taskById[slot.id] =
+                                                          newVal;
+                                                    });
+                                                  }
+                                                }
+                                              : null,
                                         ),
                                       ],
-                                      onChanged: slot.selected
-                                          ? (newVal) {
-                                              if (newVal != null) {
-                                                setState(
-                                                  () => slot.taskType = newVal,
-                                                );
-                                              }
-                                            }
-                                          : null,
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 6),
+                        TextField(
+                          controller: _notesController,
+                          maxLines: 2,
+                          decoration: InputDecoration(
+                            labelText: l.text('taskNotesOptional'),
+                            isDense: true,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: _submitting || _slots.every((s) => !s.selected)
+              onPressed: _submitting || !hasSelection
                   ? null
-                  : _submit,
+                  : () => _submit(slots),
               icon: _submitting
                   ? const SizedBox.square(
                       dimension: 18,

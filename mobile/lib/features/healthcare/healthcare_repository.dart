@@ -176,7 +176,11 @@ class HealthcareRepository {
     );
     final items = (invRes.data ?? const [])
         .map((e) => Map<String, dynamic>.from(e as Map))
-        .where((e) => e['prescriptionRequired'] != true && ((e['stockQuantity'] as num?) ?? 0) > 0)
+        .where(
+          (e) =>
+              e['prescriptionRequired'] != true &&
+              ((e['stockQuantity'] as num?) ?? 0) > 0,
+        )
         .toList();
     if (items.isEmpty) {
       throw StateError('No non-prescription emergency supplies in stock.');
@@ -207,10 +211,7 @@ class HealthcareRepository {
     }
     final res = await _api.post<Map<String, dynamic>>(
       '/api/lab-appointments',
-      data: {
-        'laboratoryId': labId,
-        'labServiceId': svcs.first['id'],
-      },
+      data: {'laboratoryId': labId, 'labServiceId': svcs.first['id']},
     );
     return Map<String, dynamic>.from(res.data ?? const {});
   }

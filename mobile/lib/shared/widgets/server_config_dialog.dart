@@ -23,7 +23,11 @@ Future<void> showServerConfigDialog(
               color: AppTheme.blue.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Icon(Icons.dns_rounded, color: AppTheme.blue, size: 20),
+            child: const Icon(
+              Icons.dns_rounded,
+              color: AppTheme.blue,
+              size: 20,
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -96,17 +100,26 @@ Future<void> showServerConfigDialog(
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.wifi, size: 14),
-                  label: const Text('Wi-Fi / LAN', style: TextStyle(fontSize: 11)),
+                  label: const Text(
+                    'Wi-Fi / LAN',
+                    style: TextStyle(fontSize: 11),
+                  ),
                   onPressed: () => controller.text = AppConfig.defaultBaseUrl,
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.phone_android, size: 14),
-                  label: const Text('Emulator (10.0.2.2)', style: TextStyle(fontSize: 11)),
+                  label: const Text(
+                    'Emulator (10.0.2.2)',
+                    style: TextStyle(fontSize: 11),
+                  ),
                   onPressed: () => controller.text = 'http://10.0.2.2:8080',
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.laptop, size: 14),
-                  label: const Text('Localhost', style: TextStyle(fontSize: 11)),
+                  label: const Text(
+                    'Localhost',
+                    style: TextStyle(fontSize: 11),
+                  ),
                   onPressed: () => controller.text = 'http://127.0.0.1:8080',
                 ),
               ],

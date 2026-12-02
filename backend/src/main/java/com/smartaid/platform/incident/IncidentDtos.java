@@ -20,5 +20,25 @@ public final class IncidentDtos {
     public record IncidentResponse(String id, String emergencyType, String source, String status, String priority,
                                    Location location, String notes, Instant createdAt) { }
     public record TimelineEvent(String status, String reason, Instant occurredAt) { }
-    public record IncidentDetailResponse(IncidentResponse incident, List<TimelineEvent> timeline) { }
+    public record IncidentResponderSummary(
+            String volunteerId,
+            String displayName,
+            String status,
+            String taskType,
+            String taskNotes,
+            Integer etaMinutes,
+            Instant assignedAt,
+            Instant updatedAt,
+            Double latitude,
+            Double longitude
+    ) { }
+    public record IncidentDetailResponse(
+            IncidentResponse incident,
+            List<TimelineEvent> timeline,
+            List<IncidentResponderSummary> responders
+    ) {
+        public IncidentDetailResponse(IncidentResponse incident, List<TimelineEvent> timeline) {
+            this(incident, timeline, List.of());
+        }
+    }
 }

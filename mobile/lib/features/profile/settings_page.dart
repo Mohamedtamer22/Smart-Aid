@@ -288,7 +288,11 @@ class _ServerConfigCardState extends State<_ServerConfigCard> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.public_rounded, size: 16, color: AppTheme.blue),
+                const Icon(
+                  Icons.public_rounded,
+                  size: 16,
+                  color: AppTheme.blue,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import '../../core/location/location_service.dart';
 import '../../core/network/api_client.dart';
 import 'emergency_repository.dart';
@@ -25,19 +24,22 @@ class SosController extends AsyncNotifier<EmergencyIncident?> {
 
   @override
   FutureOr<EmergencyIncident?> build() => null;
+
   Future<void> send({EmergencyTriage? triage}) async {
     state = const AsyncLoading();
     try {
       final locationService = ref.read(locationServiceProvider);
-      Position? location;
-      try {
-        location = await locationService.getExactCurrentPosition(
-          timeLimit: const Duration(seconds: 10),
-        );
-      } catch (_) {
-        location = null;
+      final locationResult = await locationService.resolveCurrentLocation(
+        timeLimit: const Duration(seconds: 10),
+      );
+
+      if (locationResult.isPermissionDenied) {
+        throw const SosFailure(SosFailureKind.permission);
       }
-      location ??= LocationService.fallbackPosition();
+      final position = locationResult.position;
+      if (position == null) {
+        throw const SosFailure(SosFailureKind.location);
+      }
 
       // Keep the key for an uncertain network retry. The server returns the
       // first confirmed incident for the same key instead of dispatching twice.
@@ -45,8 +47,8 @@ class SosController extends AsyncNotifier<EmergencyIncident?> {
       final incident = await ref
           .read(emergencyRepositoryProvider)
           .createManual(
-            location.latitude,
-            location.longitude,
+            position.latitude,
+            position.longitude,
             triage: triage,
             idempotencyKey: idempotencyKey,
           );
@@ -54,7 +56,7 @@ class SosController extends AsyncNotifier<EmergencyIncident?> {
       state = AsyncData(incident);
     } on SosFailure catch (failure, stack) {
       state = AsyncError(failure, stack);
-    } on ApiFailure catch (failure, stack) {
+    } on ApiFailure catch (_, stack) {
       state = AsyncError(const SosFailure(SosFailureKind.network), stack);
     } on TimeoutException catch (_, stack) {
       state = AsyncError(const SosFailure(SosFailureKind.network), stack);

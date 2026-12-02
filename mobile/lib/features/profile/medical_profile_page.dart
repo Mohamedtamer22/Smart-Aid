@@ -100,9 +100,13 @@ class _MedicalProfileEditorState extends ConsumerState<_MedicalProfileEditor> {
         children: [
           // Live Emergency Medical ID Preview Card
           QaHeroCard(
-            eyebrow: isAr ? 'بطاقة الهوية الطبية للطوارئ' : 'EMERGENCY MEDICAL ID',
+            eyebrow: isAr
+                ? 'بطاقة الهوية الطبية للطوارئ'
+                : 'EMERGENCY MEDICAL ID',
             title: _bloodType != null
-                ? (isAr ? 'فصيلة الدم: $_bloodType' : 'Blood Group: $_bloodType')
+                ? (isAr
+                      ? 'فصيلة الدم: $_bloodType'
+                      : 'Blood Group: $_bloodType')
                 : l.text('medicalProfile'),
             message: l.text('medicalProfileExplain'),
             icon: Icons.medical_information_rounded,

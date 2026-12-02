@@ -149,86 +149,14 @@ class AnalyticsRepository {
   AnalyticsRepository(this._api);
   final ApiClient _api;
 
-  static const _demoDashboard = DashboardOverview(
-    totalIncidents: 128,
-    activeIncidents: 4,
-    resolvedIncidents: 124,
-    averageResponseTimeMinutes: 6.8,
-    volunteerAcceptanceRatePercent: 88.5,
-    incidentsByType: {
-      'CARDIAC': 34,
-      'TRAUMA': 48,
-      'ACCIDENT': 26,
-      'MEDICAL': 20,
-    },
-    incidentsByPriority: {
-      'CRITICAL': 22,
-      'HIGH': 54,
-      'MEDIUM': 42,
-      'LOW': 10,
-    },
-    totalHospitals: 8,
-    totalAeds: 24,
-    availableAmbulances: 9,
-  );
-
-  static const _demoResearchReport = ResearchReport(
-    benchmarks: [
-      ResearchComparison(
-        incidentId: 'INC-DEMO-01',
-        emergencyType: 'CARDIAC',
-        nearestHospital: StrategyEvaluation(
-          strategyName: 'Nearest Only',
-          hospitalName: 'Local Clinic',
-          travelTimeEtaMinutes: 4,
-          hasSpecialty: false,
-          hasResource: false,
-          congestionLevel: 1,
-          compositeScore: 42.0,
-          explanation: 'Nearest but lacks cardiac catheterization lab.',
-        ),
-        randomHospital: StrategyEvaluation(
-          strategyName: 'Random Destination',
-          hospitalName: 'General Hospital',
-          travelTimeEtaMinutes: 18,
-          hasSpecialty: true,
-          hasResource: false,
-          congestionLevel: 3,
-          compositeScore: 35.0,
-          explanation: 'Long delay and high ER congestion.',
-        ),
-        smartErRecommendation: StrategyEvaluation(
-          strategyName: 'Smart ER Routing (AI)',
-          hospitalName: 'Cairo Emergency Hospital (قصر العيني للطوارئ)',
-          travelTimeEtaMinutes: 7,
-          hasSpecialty: true,
-          hasResource: true,
-          congestionLevel: 1,
-          compositeScore: 94.5,
-          explanation: 'Optimal match: dedicated cardiac ICU bed with immediate availability.',
-        ),
-        conclusion: 'Smart ER routing saved an estimated 11 minutes in critical door-to-balloon time.',
-      ),
-    ],
-    nearestAverageScore: 45.2,
-    randomAverageScore: 38.0,
-    smartErAverageScore: 92.4,
-    summaryNotes: 'Smart ER algorithm achieved 47.2% improvement in critical clinical survival scores over naive nearest routing.',
-  );
-
   Future<DashboardOverview> getDashboard() async {
     try {
       final response = await _api.get<Map<String, dynamic>>(
         '/api/analytics/dashboard',
       );
-      if (response.data == null) return _demoDashboard;
       return DashboardOverview.fromJson(response.data!);
     } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        return _demoDashboard;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(error);
     }
   }
 
@@ -237,14 +165,9 @@ class AnalyticsRepository {
       final response = await _api.get<Map<String, dynamic>>(
         '/api/analytics/research/smart-er-comparison',
       );
-      if (response.data == null) return _demoResearchReport;
       return ResearchReport.fromJson(response.data!);
     } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError) {
-        return _demoResearchReport;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(error);
     }
   }
 }
