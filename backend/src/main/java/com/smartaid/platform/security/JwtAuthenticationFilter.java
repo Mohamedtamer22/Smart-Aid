@@ -1,5 +1,6 @@
 package com.smartaid.platform.security;
 
+import com.smartaid.platform.auth.UserAccountRepository;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -18,9 +19,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
+    private final UserAccountRepository users;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    public JwtAuthenticationFilter(JwtService jwtService, UserAccountRepository users) {
         this.jwtService = jwtService;
+        this.users = users;
     }
 
     @Override
@@ -35,8 +38,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 List<String> roles = claims.get("roles", List.class);
                 Collection<SimpleGrantedAuthority> authorities = roles.stream()
                         .map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList();
+                UUID userId = UUID.fromString(claims.getSubject());
+                // A deleted or disabled account must not keep access until the token expires.
+                if (!users.existsByIdAndEnabledTrue(userId)) {
+                    chain.doFilter(request, response);
+                    return;
+                }
                 SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                        UUID.fromString(claims.getSubject()), null, authorities));
+                        userId, null, authorities));
             } catch (RuntimeException ignored) {
                 SecurityContextHolder.clearContext();
             }

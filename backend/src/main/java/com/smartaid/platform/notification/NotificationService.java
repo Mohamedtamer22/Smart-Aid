@@ -15,15 +15,15 @@ public class NotificationService {
     public void create(UUID userId, NotificationType type) { notifications.save(new NotificationRecord(userId, type)); }
     @Transactional
     public void create(UUID userId, NotificationType type, String title, String body) { notifications.save(new NotificationRecord(userId, type, title, body)); }
+    /** Creates one notification for every enabled user. Returns how many were created. */
     @Transactional
-    public void broadcast(NotificationType type, String title, String body) {
-        // Find users to notify (or insert broadcast record)
-        try {
-            notifications.save(new NotificationRecord(UUID.fromString("00000000-0000-0000-0000-000000000000"), type, title, body));
-        } catch (Exception ignored) {
-            // fallback
-        }
+    public int broadcast(NotificationType type, String title, String body) {
+        String safeTitle = title == null ? type.name() : title.substring(0, Math.min(title.length(), 160));
+        String safeBody = body == null ? type.name() : body.substring(0, Math.min(body.length(), 1000));
+        return notifications.insertForAllEnabledUsers(type.name(), safeTitle, safeBody);
     }
+    @Transactional(readOnly = true)
+    public long unreadCount(UUID userId) { return notifications.countByUserIdAndReadAtIsNull(userId); }
     @Transactional(readOnly = true)
     public List<NotificationDtos.NotificationResponse> list(UUID userId) { return notifications.findTop100ByUserIdOrderByCreatedAtDesc(userId).stream().map(this::toResponse).toList(); }
     @Transactional

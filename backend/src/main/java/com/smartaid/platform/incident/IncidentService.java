@@ -116,7 +116,24 @@ public class IncidentService {
     private void transition(Incident incident, IncidentStatus next, UUID actorId, String reason) {
         if (!incident.getStatus().allowedNext().contains(next)) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS_TRANSITION", "This incident status transition is not allowed");
         IncidentStatus previous = incident.getStatus(); incident.moveTo(next); history.save(new IncidentStatusHistory(incident.getId(), previous, next, actorId, reason));
-        websocket.convertAndSend("/topic/incidents/" + incident.getId(), toResponse(incident));
+        if (previous != null && actorId != null && !actorId.equals(incident.getReporterId())) {
+            notifications.create(incident.getReporterId(), NotificationType.STATUS_CHANGED,
+                    "Incident update", "Your emergency request is now " + next.name().replace('_', ' ').toLowerCase() + ".");
+        }
+        publishAfterCommit(incident);
+    }
+    /** Push to subscribers only once the transaction committed, so clients never see a rolled-back state. */
+    private void publishAfterCommit(Incident incident) {
+        IncidentDtos.IncidentResponse payload = toResponse(incident);
+        String destination = "/topic/incidents/" + incident.getId();
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { websocket.convertAndSend(destination, payload); }
+                    });
+        } else {
+            websocket.convertAndSend(destination, payload);
+        }
     }
     private IncidentDtos.IncidentResponse toResponse(Incident incident) {
         return new IncidentDtos.IncidentResponse(incident.getId().toString(), incident.getEmergencyType().getCode(), incident.getSource(), incident.getStatus().name(), incident.getPriority(), new IncidentDtos.Location(incident.getLatitude(), incident.getLongitude()), incident.getNotes(), incident.getCreatedAt());

@@ -29,7 +29,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class AuthRateLimitFilter extends OncePerRequestFilter {
     private static final int MAX_REQUESTS = 10;
     private static final long WINDOW_SECONDS = 60;
+    private static final int MAX_REQUESTS_PER_IP = 60;
     private static final int MAX_AUTH_REQUEST_BYTES = 8 * 1024;
+    private static final int SWEEP_THRESHOLD = 10_000;
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
     private final SecurityErrorWriter errors;
     private final ObjectMapper objectMapper;
@@ -58,7 +60,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
                 return;
             }
             String bucket = clientIp(request) + "|" + request.getRequestURI() + "|" + submittedEmail(cached.body());
-            if (!windows.computeIfAbsent(bucket, ignored -> new Window()).allow()) {
+            sweepIfLarge();
+            String ipBucket = "ip|" + clientIp(request);
+            boolean ipAllowed = windows.computeIfAbsent(ipBucket, ignored -> new Window()).allow(MAX_REQUESTS_PER_IP);
+            if (!ipAllowed || !windows.computeIfAbsent(bucket, ignored -> new Window()).allow(MAX_REQUESTS)) {
                 errors.write(request, response, 429, "RATE_LIMITED", "Too many authentication attempts; try again later");
                 return;
             }
@@ -67,13 +72,24 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
         chain.doFilter(requestForChain, response);
     }
 
+    /**
+     * Uses the socket address only. X-Forwarded-For is client-controlled and must not pick the bucket.
+     * Behind a trusted reverse proxy set server.forward-headers-strategy=native so Tomcat resolves
+     * getRemoteAddr() from the proxy's header safely.
+     */
     private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
         return request.getRemoteAddr();
     }
+
+    private void sweepIfLarge() {
+        if (windows.size() > SWEEP_THRESHOLD) {
+            windows.values().removeIf(Window::expired);
+        }
+    }
+
+    int trackedBuckets() { return windows.size(); }
+
+    void sweepNow() { windows.values().removeIf(Window::expired); }
 
     private String submittedEmail(byte[] body) {
         try {
@@ -95,9 +111,13 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
     private static final class Window {
         private Instant started = Instant.now(); private int count;
-        synchronized boolean allow() {
-            if (started.plusSeconds(WINDOW_SECONDS).isBefore(Instant.now())) { started = Instant.now(); count = 0; }
-            return ++count <= MAX_REQUESTS;
+        synchronized boolean allow(int limit) {
+            if (expired()) { started = Instant.now(); count = 0; }
+            return ++count <= limit;
+        }
+
+        synchronized boolean expired() {
+            return started.plusSeconds(WINDOW_SECONDS).isBefore(Instant.now());
         }
     }
 
