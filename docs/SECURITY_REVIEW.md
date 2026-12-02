@@ -10,7 +10,7 @@
 
 | Security Domain | Implemented Control | Live Verification Evidence |
 | :--- | :--- | :--- |
-| **Credential Storage** | `BCryptPasswordEncoder` (strength 10). Plaintext passwords are never persisted. | **VERIFIED:** Passwords stored only as salted BCrypt hashes in PostgreSQL `users` table. Tested live via registration & authentication flow. |
+| **Credential Storage** | `BCryptPasswordEncoder` (strength 12). Plaintext passwords are never persisted. | **VERIFIED:** Passwords stored only as salted BCrypt hashes in PostgreSQL `users` table. Tested live via registration & authentication flow. |
 | **Access Tokens** | Short-lived signed HMAC-SHA256 JWT containing user UUID and role claims (`ROLE_CITIZEN`, `ROLE_VOLUNTEER`, `ROLE_EMS`, `ROLE_ADMIN`). | **VERIFIED:** Validated by `JwtAuthFilter` on each HTTP request. Invalid, forged, or expired tokens immediately return HTTP 401 Unauthorized. |
 | **Refresh Tokens** | Cryptographically secure 48-byte random strings. Database persists only the SHA-256 hash. Rotation is enforced on every refresh call; old token is revoked. | **VERIFIED:** Live refresh rotation validated in E2E stage 3 (`refresh-rotation`). Re-using an old token is rejected. |
 | **Role-Based Authorization (RBAC)** | Spring Method Security (`@PreAuthorize`) and route-level URL patterns. Roles are never trusted from client input. | **VERIFIED:** Live checks in `test-end-to-end.ps1` confirm Citizen cannot access EMS endpoints (HTTP 403 Forbidden), and unauthenticated access returns HTTP 401. |
