@@ -12,9 +12,9 @@
 | Pharmacy expiry regression | `HealthcareWorkflowsPostgresIntegrationTest#pharmacyRxVerification...` | Passed; post-test lock check found no blocked transaction |
 | REST + STOMP/outbox integration | `PostgresOutboxAndStompIntegrationTest` | 2 tests passed; authorized routing/delivery and unauthorized subscription isolation covered |
 | Backend runtime smoke | Isolated port 18080, `GET /actuator/health` | HTTP 200, `{"status":"UP"}` |
-| Flutter analyzer | `cd mobile; flutter analyze` | 0 errors; 2 informational `prefer_initializing_formals` lints in `incident_socket.dart` |
+| Flutter analyzer | `cd mobile; flutter analyze` | No issues found |
 | Flutter tests | `cd mobile; $env:FLUTTER_TEST='true'; flutter test` | 97 passed |
-| Angular unit tests | `cd web-dashboard; npx ng test --watch=false` | 5 files, 22 passed |
+| Angular unit tests | `cd web-dashboard; npx ng test --watch=false` | 6 files, 25 passed, including durable inbox reconnect and duplicate-event coverage |
 | Angular production build | `cd web-dashboard; npx ng build` | Succeeded; output in `web-dashboard/dist/web-dashboard` |
 | Android build | Flutter release APK build with emulator API URL and a non-secret placeholder Maps define | Succeeded; artifact recorded in release report |
 | APK signature inspection | Android `apksigner verify --verbose --print-certs` | v2 verified; debug certificate, therefore demonstration-only |
@@ -28,7 +28,7 @@
 
 ## Build warnings and outstanding manual checks
 
-- Angular production build has two non-failing warnings: initial bundle size is 696.95 kB (196.94 kB over the configured 500 kB budget) and Leaflet is a CommonJS optimization bailout.
+- Angular production build has two non-failing warnings: initial bundle size is 738.76 kB (238.76 kB over the configured 500 kB budget) and Leaflet is a CommonJS optimization bailout.
 - No connected Android device and no local Android Virtual Device were available. The APK was not installed, launched, or physically smoke-tested.
 - Firebase credentials were absent, so the local backend selected its sandbox FCM behavior; no live push delivery was tested.
 - No real Google Maps API key was provided; paid routes/directions/places/ETA APIs were not enabled or tested.

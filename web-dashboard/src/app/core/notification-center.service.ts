@@ -48,6 +48,14 @@ export class NotificationCenterService implements OnDestroy {
         }
       }),
     );
+    // STOMP is an acceleration channel, not the source of truth. Every
+    // successful (re)connection reconciles the durable inbox and unread
+    // count through REST so a socket outage cannot leave operators stale.
+    this.subs.add(
+      this.realtime.connected$.subscribe((connected) => {
+        if (connected) this.refreshInbox();
+      }),
+    );
   }
 
   refreshInbox(unreadOnly = false, category?: string): void {

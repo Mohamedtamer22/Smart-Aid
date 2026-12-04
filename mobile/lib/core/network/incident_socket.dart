@@ -14,9 +14,13 @@ final incidentSocketProvider = Provider<IncidentSocket>(
 /// and disaster broadcasts. Refreshes expired JWTs dynamically in `beforeConnect`
 /// and relies on REST resync after every connect/reconnect.
 class IncidentSocket {
-  IncidentSocket({TokenStore? tokenStore, Dio? refreshClient})
-    : _tokenStore = tokenStore,
-      _refreshClient = refreshClient;
+  factory IncidentSocket({TokenStore? tokenStore, Dio? refreshClient}) =>
+      IncidentSocket._(
+        tokenStore: tokenStore,
+        refreshClient: refreshClient,
+      );
+
+  IncidentSocket._({this._tokenStore, this._refreshClient});
 
   final TokenStore? _tokenStore;
   final Dio? _refreshClient;

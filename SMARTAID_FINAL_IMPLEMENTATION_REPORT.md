@@ -20,12 +20,15 @@ Smart Aid remains a safety-aware research prototype built as a native single-mac
 - Added a typed Smart ER recommendation model and removed unsafe record-style template access in the ECC/EMS portals.
 - Made spatial-map route-duration access template-safe and removed browser-facing dependencies on Node `process` in headless/map and WebSocket test paths.
 - Resolved final strict-template diagnostics in admin and blood-bank portal lookup fields.
+- Wired the active root dashboard to the authenticated STOMP lifecycle and durable notification centre, including inbox reconciliation after reconnect, unread-count/drawer UI, incident/map operational refresh, and visible backend-offline status.
+- Notification actions now activate the real local dashboard tabs; privileged Smart ER inspection remains restricted to `EMS`/`ADMIN` users.
 
 ### Flutter client
 
 - Removed invalid duplicated EMS dialog code that could not access its widget context/ref state; the page-level dialog implementations remain the operative code.
 - Made the lab-result dialog scrollable so its action remains reachable in compact test viewports.
 - Updated healthcare contract/safety widget tests to intentionally reveal and activate scrolled controls.
+- Refactored the public `IncidentSocket` constructor without changing its interface; Flutter static analysis now reports no issues.
 - Preserved configuration of Maps keys via `--dart-define`; no real Maps key, paid routing API, or secret was committed.
 
 ## Deliberately preserved boundaries
@@ -37,4 +40,4 @@ Smart Aid remains a safety-aware research prototype built as a native single-mac
 
 ## Evidence summary
 
-The full backend suite passed 102/102 tests, Flutter tests passed 97/97, Angular tests passed 22/22, and the Angular production build completed. The isolated backend served `/actuator/health` with HTTP 200 and `{"status":"UP"}`. Exact commands, APK identity, and remaining constraints are in [SMARTAID_FINAL_QA_REPORT.md](SMARTAID_FINAL_QA_REPORT.md) and [SMARTAID_RELEASE_REPORT.md](SMARTAID_RELEASE_REPORT.md).
+The full backend suite passed 102/102 tests, Flutter analysis reported no issues, Flutter tests passed 97/97, Angular tests passed 25/25, and the Angular production build completed. The isolated backend served `/actuator/health` with HTTP 200 and `{"status":"UP"}`. Exact commands, APK identity, and remaining constraints are in [SMARTAID_FINAL_QA_REPORT.md](SMARTAID_FINAL_QA_REPORT.md), [SMARTAID_MASTER_IMPLEMENTATION_REPORT.md](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md), and [SMARTAID_RELEASE_REPORT.md](SMARTAID_RELEASE_REPORT.md).
