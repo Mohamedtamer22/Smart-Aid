@@ -7,6 +7,7 @@ import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/language_toggle_button.dart';
+import '../../shared/widgets/notification_bell_button.dart';
 import '../analytics/analytics_page.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
@@ -104,6 +105,384 @@ class _EmsDashboardPageState extends ConsumerState<EmsDashboardPage> {
     }
   }
 
+  Future<void> _assignAmbulanceDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final ambs = await ref.read(emsRepositoryProvider).listAmbulances();
+      if (!mounted) return;
+      if (ambs.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('noRecommendationsFound'))));
+        return;
+      }
+      String selectedAmbId = ambs.first['id'].toString();
+      final etaCtrl = TextEditingController(text: '8');
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('assignAmbulance')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedAmbId,
+                  items: ambs
+                      .map(
+                        (a) => DropdownMenuItem(
+                          value: a['id'].toString(),
+                          child: Text(
+                            '${a['callSign']} (${a['status']})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => selectedAmbId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: etaCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: l.text('etaToScene')),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('assignAmbulance')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final eta = int.tryParse(etaCtrl.text.trim());
+      etaCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .assignAmbulance(
+            incident.id,
+            ambulanceId: selectedAmbId,
+            etaMinutes: eta,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('ambulanceAssignedMsg'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _assignDoctorDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final docs = await ref.read(emsRepositoryProvider).listDoctors();
+      final ownedDocs = docs
+          .where((d) => d['ownerUserId'] != null)
+          .toList();
+      if (!mounted) return;
+      if (ownedDocs.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('noRecommendationsFound'))));
+        return;
+      }
+      String selectedDoctorUserId = ownedDocs.first['ownerUserId'].toString();
+      final notesCtrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('assignDoctor')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedDoctorUserId,
+                  items: ownedDocs
+                      .map(
+                        (d) => DropdownMenuItem(
+                          value: d['ownerUserId'].toString(),
+                          child: Text(
+                            '${d['name']} (${d['specialty'] ?? 'MD'})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => selectedDoctorUserId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(
+                    labelText: l.text('optionalNotes'),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('assignDoctor')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final notes = notesCtrl.text.trim();
+      notesCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .assignDoctor(
+            incident.id,
+            doctorUserId: selectedDoctorUserId,
+            notes: notes,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('doctorAssignedMsg'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _updateStatusDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    const statuses = [
+      'EMS_ASSIGNED',
+      'AMBULANCE_ASSIGNED',
+      'IN_TRANSIT',
+      'HOSPITAL_SELECTED',
+      'AT_HOSPITAL',
+      'RESOLVED',
+    ];
+    String selected = statuses.contains(incident.status)
+        ? incident.status
+        : statuses.first;
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(l.text('updateStatus')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                items: statuses
+                    .map(
+                      (s) => DropdownMenuItem(
+                        value: s,
+                        child: Text(_statusLabel(l, s)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setDlg(() => selected = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: InputDecoration(labelText: l.text('optionalNotes')),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l.text('cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l.text('updateStatus')),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (ok != true || !mounted) return;
+    try {
+      await ref
+          .read(emsRepositoryProvider)
+          .updateIncidentStatus(
+            incident.id,
+            status: selected,
+            reason: reason.isEmpty ? null : reason,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l.text('incidentStatusUpdated'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _createHandoverDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final hospitals = await ref.read(emsRepositoryProvider).listHospitals();
+      if (!mounted) return;
+      if (hospitals.isEmpty && incident.assignedHospitalId == null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+        return;
+      }
+      String hospitalId =
+          incident.assignedHospitalId ?? hospitals.first['id'].toString();
+      final triageCtrl = TextEditingController();
+      final vitalsCtrl = TextEditingController();
+      final interventionsCtrl = TextEditingController();
+      final allergyCtrl = TextEditingController();
+      final medCtrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('createHandover')),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hospitals.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: hospitals.any((h) => h['id'] == hospitalId)
+                          ? hospitalId
+                          : hospitals.first['id'].toString(),
+                      items: hospitals
+                          .map(
+                            (h) => DropdownMenuItem(
+                              value: h['id'].toString(),
+                              child: Text(h['name']?.toString() ?? 'Hospital'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDlg(() => hospitalId = v);
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: triageCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('triageSummary'),
+                    ),
+                  ),
+                  TextField(
+                    controller: vitalsCtrl,
+                    decoration: InputDecoration(labelText: l.text('vitalSigns')),
+                  ),
+                  TextField(
+                    controller: interventionsCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('interventions'),
+                    ),
+                  ),
+                  TextField(
+                    controller: allergyCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('allergyAlerts'),
+                    ),
+                  ),
+                  TextField(
+                    controller: medCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('medicationNotes'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('createHandover')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final triageSummary = triageCtrl.text;
+      final vitals = vitalsCtrl.text;
+      final interventions = interventionsCtrl.text;
+      final allergy = allergyCtrl.text;
+      final med = medCtrl.text;
+      triageCtrl.dispose();
+      vitalsCtrl.dispose();
+      interventionsCtrl.dispose();
+      allergyCtrl.dispose();
+      medCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .createHandover(
+            incidentId: incident.id,
+            receivingHospitalId: hospitalId,
+            triageSummary: triageSummary,
+            vitalSigns: vitals,
+            interventionsAdministered: interventions,
+            allergyAlerts: allergy,
+            medicationNotes: med,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('handoverSubmitted'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -113,6 +492,7 @@ class _EmsDashboardPageState extends ConsumerState<EmsDashboardPage> {
         title: Text(l.text('emsDashboard')),
         actions: [
           const LanguageToggleButton(isCompact: true),
+          const NotificationBellButton(),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),
@@ -301,6 +681,12 @@ class _EmsDashboardPageState extends ConsumerState<EmsDashboardPage> {
                         onAssign: () => _assign(incident),
                         onMultiDispatch: () =>
                             _openMultiResponderDispatch(incident),
+                        onAssignAmbulance: () =>
+                            _assignAmbulanceDialog(incident),
+                        onAssignDoctor: () => _assignDoctorDialog(incident),
+                        onUpdateStatus: () => _updateStatusDialog(incident),
+                        onCreateHandover: () =>
+                            _createHandoverDialog(incident),
                         onOpenSmartEr: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => SmartErPage(
@@ -335,13 +721,399 @@ class _IncidentCard extends StatelessWidget {
     required this.assigning,
     required this.onAssign,
     required this.onMultiDispatch,
+    required this.onAssignAmbulance,
+    required this.onAssignDoctor,
+    required this.onUpdateStatus,
+    required this.onCreateHandover,
     required this.onOpenSmartEr,
   });
   final EmsIncident incident;
   final bool assigning;
   final VoidCallback onAssign;
   final VoidCallback onMultiDispatch;
+  final VoidCallback onAssignAmbulance;
+  final VoidCallback onAssignDoctor;
+  final VoidCallback onUpdateStatus;
+  final VoidCallback onCreateHandover;
   final VoidCallback onOpenSmartEr;
+
+  Future<void> _assignAmbulanceDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final ambs = await ref.read(emsRepositoryProvider).listAmbulances();
+      if (!mounted) return;
+      if (ambs.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('noRecommendationsFound'))));
+        return;
+      }
+      String selectedAmbId = ambs.first['id'].toString();
+      final etaCtrl = TextEditingController(text: '8');
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('assignAmbulance')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedAmbId,
+                  items: ambs
+                      .map(
+                        (a) => DropdownMenuItem(
+                          value: a['id'].toString(),
+                          child: Text(
+                            '${a['callSign']} (${a['status']})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => selectedAmbId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: etaCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: l.text('etaToScene')),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('assignAmbulance')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final eta = int.tryParse(etaCtrl.text.trim());
+      etaCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .assignAmbulance(
+            incident.id,
+            ambulanceId: selectedAmbId,
+            etaMinutes: eta,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('ambulanceAssignedMsg'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _assignDoctorDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final docs = await ref.read(emsRepositoryProvider).listDoctors();
+      final ownedDocs = docs
+          .where((d) => d['ownerUserId'] != null)
+          .toList();
+      if (!mounted) return;
+      if (ownedDocs.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('noRecommendationsFound'))));
+        return;
+      }
+      String selectedDoctorUserId = ownedDocs.first['ownerUserId'].toString();
+      final notesCtrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('assignDoctor')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedDoctorUserId,
+                  items: ownedDocs
+                      .map(
+                        (d) => DropdownMenuItem(
+                          value: d['ownerUserId'].toString(),
+                          child: Text(
+                            '${d['name']} (${d['specialty'] ?? 'MD'})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => selectedDoctorUserId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(
+                    labelText: l.text('optionalNotes'),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('assignDoctor')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final notes = notesCtrl.text.trim();
+      notesCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .assignDoctor(
+            incident.id,
+            doctorUserId: selectedDoctorUserId,
+            notes: notes,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('doctorAssignedMsg'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _updateStatusDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    const statuses = [
+      'EMS_ASSIGNED',
+      'AMBULANCE_ASSIGNED',
+      'IN_TRANSIT',
+      'HOSPITAL_SELECTED',
+      'AT_HOSPITAL',
+      'RESOLVED',
+    ];
+    String selected = statuses.contains(incident.status)
+        ? incident.status
+        : statuses.first;
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(l.text('updateStatus')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                items: statuses
+                    .map(
+                      (s) => DropdownMenuItem(
+                        value: s,
+                        child: Text(_statusLabel(l, s)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setDlg(() => selected = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: InputDecoration(labelText: l.text('optionalNotes')),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l.text('cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l.text('updateStatus')),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (ok != true || !mounted) return;
+    try {
+      await ref
+          .read(emsRepositoryProvider)
+          .updateIncidentStatus(
+            incident.id,
+            status: selected,
+            reason: reason.isEmpty ? null : reason,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l.text('incidentStatusUpdated'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _createHandoverDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final hospitals = await ref.read(emsRepositoryProvider).listHospitals();
+      if (!mounted) return;
+      if (hospitals.isEmpty && incident.assignedHospitalId == null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+        return;
+      }
+      String hospitalId =
+          incident.assignedHospitalId ?? hospitals.first['id'].toString();
+      final triageCtrl = TextEditingController();
+      final vitalsCtrl = TextEditingController();
+      final interventionsCtrl = TextEditingController();
+      final allergyCtrl = TextEditingController();
+      final medCtrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('createHandover')),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hospitals.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: hospitals.any((h) => h['id'] == hospitalId)
+                          ? hospitalId
+                          : hospitals.first['id'].toString(),
+                      items: hospitals
+                          .map(
+                            (h) => DropdownMenuItem(
+                              value: h['id'].toString(),
+                              child: Text(h['name']?.toString() ?? 'Hospital'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDlg(() => hospitalId = v);
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: triageCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('triageSummary'),
+                    ),
+                  ),
+                  TextField(
+                    controller: vitalsCtrl,
+                    decoration: InputDecoration(labelText: l.text('vitalSigns')),
+                  ),
+                  TextField(
+                    controller: interventionsCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('interventions'),
+                    ),
+                  ),
+                  TextField(
+                    controller: allergyCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('allergyAlerts'),
+                    ),
+                  ),
+                  TextField(
+                    controller: medCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('medicationNotes'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('createHandover')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final triageSummary = triageCtrl.text;
+      final vitals = vitalsCtrl.text;
+      final interventions = interventionsCtrl.text;
+      final allergy = allergyCtrl.text;
+      final med = medCtrl.text;
+      triageCtrl.dispose();
+      vitalsCtrl.dispose();
+      interventionsCtrl.dispose();
+      allergyCtrl.dispose();
+      medCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .createHandover(
+            incidentId: incident.id,
+            receivingHospitalId: hospitalId,
+            triageSummary: triageSummary,
+            vitalSigns: vitals,
+            interventionsAdministered: interventions,
+            allergyAlerts: allergy,
+            medicationNotes: med,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('handoverSubmitted'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -403,6 +1175,30 @@ class _IncidentCard extends StatelessWidget {
                                 _statusLabel(l, incident.status),
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
+                              if (incident.etaToSceneMinutes != null ||
+                                  incident.etaToHospitalMinutes != null ||
+                                  incident.assignedAmbulanceId != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: [
+                                      if (incident.etaToSceneMinutes != null)
+                                        StatusPill(
+                                          label:
+                                              '${l.text('etaToScene')}: ${incident.etaToSceneMinutes}m',
+                                          color: const Color(0xFF7C3AED),
+                                        ),
+                                      if (incident.etaToHospitalMinutes != null)
+                                        StatusPill(
+                                          label:
+                                              '${l.text('etaToHospital')}: ${incident.etaToHospitalMinutes}m',
+                                          color: AppTheme.success,
+                                        ),
+                                    ],
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -448,6 +1244,44 @@ class _IncidentCard extends StatelessWidget {
                         color: AppTheme.mintTeal,
                       ),
                       label: Text(l.text('openSmartEr')),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: onAssignAmbulance,
+                          icon: const Icon(
+                            Icons.airport_shuttle_rounded,
+                            size: 16,
+                            color: Color(0xFF7C3AED),
+                          ),
+                          label: Text(l.text('assignAmbulance')),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: onAssignDoctor,
+                          icon: const Icon(
+                            Icons.medical_services_rounded,
+                            size: 16,
+                            color: Color(0xFF0F766E),
+                          ),
+                          label: Text(l.text('assignDoctor')),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: onUpdateStatus,
+                          icon: const Icon(Icons.sync_alt_rounded, size: 16),
+                          label: Text(l.text('updateStatus')),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: onCreateHandover,
+                          icon: const Icon(
+                            Icons.assignment_turned_in_outlined,
+                            size: 16,
+                          ),
+                          label: Text(l.text('createHandover')),
+                        ),
+                      ],
                     ),
                     if (incident.hasCoordinates) ...[
                       const SizedBox(height: 8),
@@ -636,6 +1470,384 @@ class _MultiResponderDispatchSheetState
     'AED_CROWD_CONTROL' => l.text('taskAedCrowdControl'),
     _ => taskType,
   };
+
+  Future<void> _assignAmbulanceDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final ambs = await ref.read(emsRepositoryProvider).listAmbulances();
+      if (!mounted) return;
+      if (ambs.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('noRecommendationsFound'))));
+        return;
+      }
+      String selectedAmbId = ambs.first['id'].toString();
+      final etaCtrl = TextEditingController(text: '8');
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('assignAmbulance')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedAmbId,
+                  items: ambs
+                      .map(
+                        (a) => DropdownMenuItem(
+                          value: a['id'].toString(),
+                          child: Text(
+                            '${a['callSign']} (${a['status']})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => selectedAmbId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: etaCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: l.text('etaToScene')),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('assignAmbulance')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final eta = int.tryParse(etaCtrl.text.trim());
+      etaCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .assignAmbulance(
+            incident.id,
+            ambulanceId: selectedAmbId,
+            etaMinutes: eta,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('ambulanceAssignedMsg'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _assignDoctorDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final docs = await ref.read(emsRepositoryProvider).listDoctors();
+      final ownedDocs = docs
+          .where((d) => d['ownerUserId'] != null)
+          .toList();
+      if (!mounted) return;
+      if (ownedDocs.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('noRecommendationsFound'))));
+        return;
+      }
+      String selectedDoctorUserId = ownedDocs.first['ownerUserId'].toString();
+      final notesCtrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('assignDoctor')),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedDoctorUserId,
+                  items: ownedDocs
+                      .map(
+                        (d) => DropdownMenuItem(
+                          value: d['ownerUserId'].toString(),
+                          child: Text(
+                            '${d['name']} (${d['specialty'] ?? 'MD'})',
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => selectedDoctorUserId = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: InputDecoration(
+                    labelText: l.text('optionalNotes'),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('assignDoctor')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final notes = notesCtrl.text.trim();
+      notesCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .assignDoctor(
+            incident.id,
+            doctorUserId: selectedDoctorUserId,
+            notes: notes,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('doctorAssignedMsg'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _updateStatusDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    const statuses = [
+      'EMS_ASSIGNED',
+      'AMBULANCE_ASSIGNED',
+      'IN_TRANSIT',
+      'HOSPITAL_SELECTED',
+      'AT_HOSPITAL',
+      'RESOLVED',
+    ];
+    String selected = statuses.contains(incident.status)
+        ? incident.status
+        : statuses.first;
+    final reasonCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(l.text('updateStatus')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                items: statuses
+                    .map(
+                      (s) => DropdownMenuItem(
+                        value: s,
+                        child: Text(_statusLabel(l, s)),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setDlg(() => selected = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: InputDecoration(labelText: l.text('optionalNotes')),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(l.text('cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(l.text('updateStatus')),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (ok != true || !mounted) return;
+    try {
+      await ref
+          .read(emsRepositoryProvider)
+          .updateIncidentStatus(
+            incident.id,
+            status: selected,
+            reason: reason.isEmpty ? null : reason,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l.text('incidentStatusUpdated'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
+
+  Future<void> _createHandoverDialog(EmsIncident incident) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final hospitals = await ref.read(emsRepositoryProvider).listHospitals();
+      if (!mounted) return;
+      if (hospitals.isEmpty && incident.assignedHospitalId == null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+        return;
+      }
+      String hospitalId =
+          incident.assignedHospitalId ?? hospitals.first['id'].toString();
+      final triageCtrl = TextEditingController();
+      final vitalsCtrl = TextEditingController();
+      final interventionsCtrl = TextEditingController();
+      final allergyCtrl = TextEditingController();
+      final medCtrl = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(l.text('createHandover')),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hospitals.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: hospitals.any((h) => h['id'] == hospitalId)
+                          ? hospitalId
+                          : hospitals.first['id'].toString(),
+                      items: hospitals
+                          .map(
+                            (h) => DropdownMenuItem(
+                              value: h['id'].toString(),
+                              child: Text(h['name']?.toString() ?? 'Hospital'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setDlg(() => hospitalId = v);
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: triageCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('triageSummary'),
+                    ),
+                  ),
+                  TextField(
+                    controller: vitalsCtrl,
+                    decoration: InputDecoration(labelText: l.text('vitalSigns')),
+                  ),
+                  TextField(
+                    controller: interventionsCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('interventions'),
+                    ),
+                  ),
+                  TextField(
+                    controller: allergyCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('allergyAlerts'),
+                    ),
+                  ),
+                  TextField(
+                    controller: medCtrl,
+                    decoration: InputDecoration(
+                      labelText: l.text('medicationNotes'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(l.text('cancel')),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(l.text('createHandover')),
+              ),
+            ],
+          ),
+        ),
+      );
+      final triageSummary = triageCtrl.text;
+      final vitals = vitalsCtrl.text;
+      final interventions = interventionsCtrl.text;
+      final allergy = allergyCtrl.text;
+      final med = medCtrl.text;
+      triageCtrl.dispose();
+      vitalsCtrl.dispose();
+      interventionsCtrl.dispose();
+      allergyCtrl.dispose();
+      medCtrl.dispose();
+      if (ok != true || !mounted) return;
+      await ref
+          .read(emsRepositoryProvider)
+          .createHandover(
+            incidentId: incident.id,
+            receivingHospitalId: hospitalId,
+            triageSummary: triageSummary,
+            vitalSigns: vitals,
+            interventionsAdministered: interventions,
+            allergyAlerts: allergy,
+            medicationNotes: med,
+          );
+      await _refresh();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('handoverSubmitted'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(l.text('emsActionFailed'))));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

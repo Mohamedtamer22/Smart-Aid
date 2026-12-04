@@ -12,6 +12,6 @@ public class AuditService {
         logs.save(new AuditLog(actorId, action, entityType, entityId, MDC.get("traceId")));
     }
     public void record(UUID actorId, String action, String entityType, UUID entityId, java.util.Map<String, ?> metadata) {
-        logs.save(new AuditLog(actorId, action, entityType, entityId, MDC.get("traceId")));
+        logs.save(new AuditLog(actorId, action, entityType, entityId, MDC.get("traceId"), metadata));
     }
 }

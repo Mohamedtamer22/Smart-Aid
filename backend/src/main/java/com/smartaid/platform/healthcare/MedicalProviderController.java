@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -19,75 +20,96 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api")
 public class MedicalProviderController {
-    private final HealthcareService healthcare;
+    private final MedicalProviderService providerService;
 
-    public MedicalProviderController(HealthcareService healthcare) {
-        this.healthcare = healthcare;
+    public MedicalProviderController(MedicalProviderService providerService) {
+        this.providerService = providerService;
     }
 
     @GetMapping("/medical-providers")
-    public List<MedicalProvider> listProviders(@RequestParam(required = false) String type) {
-        return healthcare.listMedicalProviders(type);
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.MedicalProviderResponse> listProviders(@RequestParam(required = false) String type) {
+        return providerService.listMedicalProviders(type);
+    }
+
+    @GetMapping("/medical-providers/me")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public HealthcareDtos.MedicalProviderResponse myProviderProfile(Authentication auth) {
+        return providerService.getMyProviderProfile(AuthContextHelper.userId(auth));
+    }
+
+    @PutMapping("/medical-providers/me/duty")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public HealthcareDtos.MedicalProviderResponse updateMyDuty(
+            Authentication auth,
+            @Valid @RequestBody HealthcareDtos.DoctorDutyRequest request
+    ) {
+        return providerService.updateMyDuty(AuthContextHelper.userId(auth), request);
+    }
+
+    @GetMapping("/doctors/me/cases")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public HealthcareDtos.DoctorCasesResponse myDoctorCases(Authentication auth) {
+        return providerService.getMyCases(AuthContextHelper.userId(auth));
     }
 
     @GetMapping("/medical-providers/{providerId}")
-    public MedicalProvider getProvider(@PathVariable UUID providerId) {
-        return healthcare.getMedicalProvider(providerId);
+    @PreAuthorize("isAuthenticated()")
+    public HealthcareDtos.MedicalProviderResponse getProvider(@PathVariable UUID providerId) {
+        return providerService.getMedicalProvider(providerId);
     }
 
     @PostMapping("/medical-providers")
     @PreAuthorize("hasAnyRole('DOCTOR', 'ADMIN')")
-    public ResponseEntity<MedicalProvider> createProvider(
+    public ResponseEntity<HealthcareDtos.MedicalProviderResponse> createProvider(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreateMedicalProviderRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.createMedicalProvider(AuthContextHelper.userId(auth), request));
+                .body(providerService.createMedicalProvider(auth, request));
     }
 
     @PostMapping("/provider-appointments")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ProviderAppointment> bookAppointment(
+    public ResponseEntity<HealthcareDtos.ProviderAppointmentResponse> bookAppointment(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreateProviderAppointmentRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.bookProviderAppointment(AuthContextHelper.userId(auth), request));
+                .body(providerService.bookProviderAppointment(AuthContextHelper.userId(auth), request));
     }
 
     @GetMapping("/provider-appointments")
     @PreAuthorize("hasAnyRole('DOCTOR', 'ADMIN')")
-    public List<ProviderAppointment> allAppointments() {
-        return healthcare.allProviderAppointments();
+    public List<HealthcareDtos.ProviderAppointmentResponse> allAppointments(Authentication auth) {
+        return providerService.allProviderAppointments(auth);
     }
 
     @GetMapping("/provider-appointments/mine")
     @PreAuthorize("isAuthenticated()")
-    public List<ProviderAppointment> myAppointments(Authentication auth) {
-        return healthcare.myProviderAppointments(AuthContextHelper.userId(auth));
+    public List<HealthcareDtos.ProviderAppointmentResponse> myAppointments(Authentication auth) {
+        return providerService.myProviderAppointments(AuthContextHelper.userId(auth));
     }
 
     @GetMapping("/provider-appointments/{appId}")
     @PreAuthorize("isAuthenticated()")
-    public ProviderAppointment getAppointment(Authentication auth, @PathVariable UUID appId) {
-        boolean privileged = AuthContextHelper.hasAnyRole(auth, "DOCTOR", "ADMIN");
-        return healthcare.getProviderAppointment(appId, AuthContextHelper.userId(auth), privileged);
+    public HealthcareDtos.ProviderAppointmentResponse getAppointment(Authentication auth, @PathVariable UUID appId) {
+        return providerService.getProviderAppointment(auth, appId);
     }
 
     @PatchMapping("/provider-appointments/{appId}/status")
     @PreAuthorize("hasAnyRole('DOCTOR', 'ADMIN')")
-    public ProviderAppointment updateStatus(
+    public HealthcareDtos.ProviderAppointmentResponse updateStatus(
             Authentication auth,
             @PathVariable UUID appId,
             @Valid @RequestBody HealthcareDtos.UpdateStatusRequest request
     ) {
-        return healthcare.updateProviderAppointmentStatus(AuthContextHelper.userId(auth), appId, request.status(), true);
+        return providerService.updateProviderAppointmentStatus(auth, appId, request.status(), true);
     }
 
     @PostMapping("/provider-appointments/{appId}/cancel")
     @PreAuthorize("isAuthenticated()")
-    public ProviderAppointment cancelAppointment(Authentication auth, @PathVariable UUID appId) {
-        boolean privileged = AuthContextHelper.hasAnyRole(auth, "DOCTOR", "ADMIN");
-        return healthcare.updateProviderAppointmentStatus(AuthContextHelper.userId(auth), appId, "CANCELLED", privileged);
+    public HealthcareDtos.ProviderAppointmentResponse cancelAppointment(Authentication auth, @PathVariable UUID appId) {
+        return providerService.updateProviderAppointmentStatus(auth, appId, "CANCELLED", false);
     }
 }

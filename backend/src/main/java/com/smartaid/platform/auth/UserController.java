@@ -2,6 +2,7 @@ package com.smartaid.platform.auth;
 
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,6 +15,7 @@ public class UserController {
     public UserController(UserAccountRepository users) { this.users = users; }
 
     @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
     AuthDtos.UserResponse me(Authentication authentication) {
         UserAccount user = users.findById((UUID) authentication.getPrincipal())
                 .orElseThrow(() -> new com.smartaid.platform.exception.ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "User was not found"));

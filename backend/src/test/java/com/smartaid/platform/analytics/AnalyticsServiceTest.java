@@ -10,6 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.smartaid.platform.common.SandboxAdapterStatus;
+import com.smartaid.platform.config.SmartErProperties;
+import com.smartaid.platform.config.SystemWeightsService;
 import com.smartaid.platform.incident.EmergencyType;
 import com.smartaid.platform.incident.Incident;
 import com.smartaid.platform.incident.IncidentRepository;
@@ -73,7 +75,7 @@ class AnalyticsServiceTest {
         assertTrue(dashboard.demoBaseline());
         assertEquals("LOCAL_SANDBOX", dashboard.dataSource());
         assertNotNull(dashboard.disclaimer());
-        assertEquals(5, dashboard.adapters().size());
+        assertEquals(6, dashboard.adapters().size());
     }
 
     @Test
@@ -138,8 +140,39 @@ class AnalyticsServiceTest {
     @Test
     void sandboxAdapters_lists_all_local_sandbox_adapters() {
         List<SandboxAdapterStatus> adapters = service.sandboxAdapters();
-        assertEquals(5, adapters.size());
+        assertEquals(6, adapters.size());
+        assertTrue(adapters.stream().anyMatch(a -> "fcm_push_notifications".equals(a.adapterKey())));
         assertTrue(adapters.stream().allMatch(a -> "LOCAL_SANDBOX".equals(a.mode()) && a.simulated()));
+    }
+
+    @Test
+    void runHospitalStrategiesComparison_delegates_scoring_to_smartEr_and_systemWeights() {
+        SystemWeightsService weightsService = mock(SystemWeightsService.class);
+        when(weightsService.smartErWeights()).thenReturn(new SmartErProperties(0.40, 0.20, 0.20, 0.20));
+        SmartErService realSmartEr = new SmartErService(new SmartErProperties(0.30, 0.30, 0.25, 0.15), weightsService);
+        AnalyticsService weightedAnalytics = new AnalyticsService(
+            incidents, hospitals, capabilities, realSmartEr, aeds, ambulances, emergencyResponses, null, weightsService
+        );
+
+        EmergencyType cardiac = new EmergencyType("CARDIAC", "Cardiac");
+        Incident incident = new Incident(UUID.randomUUID(), cardiac, 30.0, 31.0, null, "CRITICAL");
+        incident.setId(UUID.randomUUID());
+
+        Hospital h1 = new Hospital("Near Hospital", 30.01, 31.01, true, 50);
+        h1.setId(UUID.randomUUID());
+        Hospital h2 = new Hospital("Clear Hospital", 30.03, 31.03, true, 10);
+        h2.setId(UUID.randomUUID());
+
+        when(incidents.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(incident));
+        when(hospitals.findByVerifiedTrue()).thenReturn(List.of(h1, h2));
+        when(capabilities.hasSpecialty(any(), any())).thenReturn(true);
+        when(capabilities.hasAvailableResource(any(), any())).thenReturn(true);
+
+        AnalyticsDtos.ResearchReport report = weightedAnalytics.runHospitalStrategiesComparison();
+        assertEquals(1, report.benchmarks().size());
+        AnalyticsDtos.ResearchComparison trial = report.benchmarks().get(0);
+        assertEquals(trial.nearestHospital().hospitalName(), "Near Hospital");
+        assertTrue(trial.smartErRecommendation().compositeScore() >= trial.nearestHospital().compositeScore());
     }
 
     private void setField(Object target, String name, Object value) throws Exception {

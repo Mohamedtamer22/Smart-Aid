@@ -10,7 +10,16 @@ class EmergencyIncident {
     required this.latitude,
     required this.longitude,
     required this.createdAt,
+    this.notes,
+    this.source,
+    this.triageTag,
+    this.assignedHospitalId,
+    this.assignedAmbulanceId,
+    this.assignedDoctorId,
+    this.etaToSceneMinutes,
+    this.etaToHospitalMinutes,
   });
+
   final String id;
   final String emergencyType;
   final String status;
@@ -18,6 +27,15 @@ class EmergencyIncident {
   final double latitude;
   final double longitude;
   final DateTime createdAt;
+  final String? notes;
+  final String? source;
+  final String? triageTag;
+  final String? assignedHospitalId;
+  final String? assignedAmbulanceId;
+  final String? assignedDoctorId;
+  final int? etaToSceneMinutes;
+  final int? etaToHospitalMinutes;
+
   factory EmergencyIncident.fromJson(Map<String, dynamic> json) {
     final location = json['location'] as Map<String, dynamic>;
     return EmergencyIncident(
@@ -28,6 +46,14 @@ class EmergencyIncident {
       latitude: (location['latitude'] as num).toDouble(),
       longitude: (location['longitude'] as num).toDouble(),
       createdAt: DateTime.parse(json['createdAt'] as String),
+      notes: json['notes'] as String?,
+      source: json['source'] as String?,
+      triageTag: json['triageTag'] as String?,
+      assignedHospitalId: json['assignedHospitalId']?.toString(),
+      assignedAmbulanceId: json['assignedAmbulanceId']?.toString(),
+      assignedDoctorId: json['assignedDoctorId']?.toString(),
+      etaToSceneMinutes: (json['etaToSceneMinutes'] as num?)?.toInt(),
+      etaToHospitalMinutes: (json['etaToHospitalMinutes'] as num?)?.toInt(),
     );
   }
 }
@@ -40,13 +66,19 @@ class EmergencyTriage {
     this.chestPain,
     this.fallOccurred,
     this.trafficAccident,
+    this.selectedEmergencyType,
+    this.notes,
   });
+
   final bool? conscious;
   final bool? breathing;
   final bool? severeBleeding;
   final bool? chestPain;
   final bool? fallOccurred;
   final bool? trafficAccident;
+  final String? selectedEmergencyType;
+  final String? notes;
+
   Map<String, bool?> toJson() => {
     'conscious': conscious,
     'breathing': breathing,
@@ -188,6 +220,18 @@ class EmergencyIncidentDetail {
         'longitude': incident.longitude,
       },
       'createdAt': incident.createdAt.toIso8601String(),
+      if (incident.notes != null) 'notes': incident.notes,
+      if (incident.triageTag != null) 'triageTag': incident.triageTag,
+      if (incident.assignedHospitalId != null)
+        'assignedHospitalId': incident.assignedHospitalId,
+      if (incident.assignedAmbulanceId != null)
+        'assignedAmbulanceId': incident.assignedAmbulanceId,
+      if (incident.assignedDoctorId != null)
+        'assignedDoctorId': incident.assignedDoctorId,
+      if (incident.etaToSceneMinutes != null)
+        'etaToSceneMinutes': incident.etaToSceneMinutes,
+      if (incident.etaToHospitalMinutes != null)
+        'etaToHospitalMinutes': incident.etaToHospitalMinutes,
     },
     'timeline': timeline
         .map(
@@ -210,15 +254,19 @@ class EmergencyRepository {
     double latitude,
     double longitude, {
     EmergencyTriage? triage,
+    String emergencyType = 'MEDICAL',
+    String? notes,
     required String idempotencyKey,
   }) async {
     try {
+      final cleanNotes = notes?.trim();
       final response = await _api.post<Map<String, dynamic>>(
         '/api/incidents',
         options: Options(headers: {'Idempotency-Key': idempotencyKey}),
         data: {
-          'emergencyType': 'MEDICAL',
+          'emergencyType': emergencyType,
           'location': {'latitude': latitude, 'longitude': longitude},
+          if (cleanNotes != null && cleanNotes.isNotEmpty) 'notes': cleanNotes,
           'triage': triage?.toJson() ?? <String, bool?>{},
         },
       );

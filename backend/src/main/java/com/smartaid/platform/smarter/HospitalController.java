@@ -12,6 +12,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,11 +38,29 @@ public class HospitalController {
     }
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     List<HospitalDtos.HospitalResponse> verifiedHospitals() {
         return hospitalService.listVerifiedHospitals();
     }
 
+    @GetMapping("/me/cases")
+    @PreAuthorize("hasRole('HOSPITAL')")
+    HospitalDtos.HospitalCasesResponse myCases(Authentication authentication) {
+        return hospitalService.getMyCases(authentication);
+    }
+
+    @PostMapping("/me/cases/{incidentId}/acknowledge")
+    @PreAuthorize("hasAnyRole('HOSPITAL','ADMIN')")
+    HospitalDtos.HospitalCaseItem acknowledgeCase(
+            Authentication authentication,
+            @PathVariable UUID incidentId,
+            @Valid @RequestBody HospitalDtos.HospitalCaseAckRequest request
+    ) {
+        return hospitalService.acknowledgeCase(authentication, incidentId, request);
+    }
+
     @GetMapping("/{id}")
+    @PreAuthorize("isAuthenticated()")
     HospitalDtos.HospitalResponse getHospital(@PathVariable UUID id) {
         return hospitalService.getHospital(id);
     }
@@ -61,6 +80,10 @@ public class HospitalController {
             @PathVariable UUID hospitalId,
             @Valid @RequestBody HospitalDtos.UpdateCapacityRequest request
     ) {
+        HospitalDtos.HospitalCapacityResponse delegated = hospitalService.updateCapacity(authentication, hospitalId, request);
+        if (delegated != null) {
+            return delegated;
+        }
         Hospital hospital = hospitals.findById(hospitalId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "HOSPITAL_NOT_FOUND", "Hospital was not found"));
         hospital.setEstimatedCongestion(request.estimatedCongestion());
@@ -76,5 +99,15 @@ public class HospitalController {
                 saved.getUpdatedAt(),
                 request.sourceNote() != null ? request.sourceNote() : "Hospital Staff Manual Update"
         );
+    }
+
+    @PatchMapping("/{hospitalId}/capabilities")
+    @PreAuthorize("hasAnyRole('HOSPITAL', 'EMS', 'ADMIN')")
+    HospitalDtos.HospitalResponse updateCapabilities(
+            Authentication authentication,
+            @PathVariable UUID hospitalId,
+            @Valid @RequestBody HospitalDtos.UpdateCapabilitiesRequest request
+    ) {
+        return hospitalService.updateCapabilities(authentication, hospitalId, request);
     }
 }

@@ -17,51 +17,51 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/medical-deliveries")
 public class MedicalDeliveryController {
-    private final HealthcareService healthcare;
+    private final MedicalDeliveryService deliveryService;
 
-    public MedicalDeliveryController(HealthcareService healthcare) {
-        this.healthcare = healthcare;
+    public MedicalDeliveryController(MedicalDeliveryService deliveryService) {
+        this.deliveryService = deliveryService;
     }
 
     @GetMapping
     @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
-    public List<MedicalDelivery> listDeliveries() {
-        return healthcare.listDeliveries();
+    public List<HealthcareDtos.MedicalDeliveryResponse> listDeliveries(Authentication auth) {
+        return deliveryService.listDeliveries(auth);
     }
 
     @PostMapping
     @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
-    public ResponseEntity<MedicalDelivery> createDelivery(
+    public ResponseEntity<HealthcareDtos.MedicalDeliveryResponse> createDelivery(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreateDeliveryRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.createDelivery(AuthContextHelper.userId(auth), request));
+                .body(deliveryService.createDelivery(auth, request));
     }
 
     @GetMapping("/track/{trackingCode}")
     @PreAuthorize("isAuthenticated()")
-    public MedicalDelivery track(@PathVariable String trackingCode) {
-        return healthcare.trackDelivery(trackingCode);
+    public HealthcareDtos.MedicalDeliveryResponse track(Authentication auth, @PathVariable String trackingCode) {
+        return deliveryService.trackDelivery(auth, trackingCode);
     }
 
     @PatchMapping("/{trackingCode}/status")
     @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
-    public MedicalDelivery updateStatus(
+    public HealthcareDtos.MedicalDeliveryResponse updateStatus(
             Authentication auth,
             @PathVariable String trackingCode,
             @Valid @RequestBody HealthcareDtos.UpdateStatusRequest request
     ) {
-        return healthcare.updateDeliveryStatus(AuthContextHelper.userId(auth), trackingCode, request.status(), null);
+        return deliveryService.updateDeliveryStatus(auth, trackingCode, request.status(), null);
     }
 
     @PostMapping("/{trackingCode}/telemetry")
     @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
-    public MedicalDelivery updateTelemetry(
+    public HealthcareDtos.MedicalDeliveryResponse updateTelemetry(
             Authentication auth,
             @PathVariable String trackingCode,
             @Valid @RequestBody HealthcareDtos.DeliveryTelemetryRequest request
     ) {
-        return healthcare.updateDeliveryStatus(AuthContextHelper.userId(auth), trackingCode, request.deliveryStatus(), request.etaMinutes());
+        return deliveryService.updateDeliveryStatus(auth, trackingCode, request.deliveryStatus(), request.etaMinutes());
     }
 }

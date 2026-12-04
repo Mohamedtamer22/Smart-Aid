@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import 'package:stomp_dart_client/stomp_dart_client.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/network/api_client.dart';
@@ -11,6 +12,10 @@ import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/smart_aid_map_view.dart';
 import '../incidents/incidents_controller.dart';
 import '../map/live_map_page.dart';
+import '../map/map_controller.dart';
+import '../map/map_models.dart';
+import '../resources/resource_controller.dart';
+import '../resources/resource_repository.dart';
 import 'emergency_presenter.dart';
 import 'emergency_repository.dart';
 import 'sos_controller.dart';
@@ -27,6 +32,8 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
   bool _cancelling = false;
   Timer? _syncTimer;
   StompClient? _stompClient;
+  MapRouteResult? _hospitalRoute;
+  String? _routedHospitalId;
 
   bool _canCancelStatus(String status) =>
       status == 'NEW' || status == 'SEARCHING';
@@ -118,12 +125,74 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
     }
   }
 
+  void _maybeFetchHospitalRoute(
+    EmergencyIncident incident,
+    HospitalResource? hospital,
+  ) {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    if (hospital == null || _routedHospitalId == hospital.id) return;
+    _routedHospitalId = hospital.id;
+    ref
+        .read(mapRepositoryProvider)
+        .fetchRoute(
+          fromLat: incident.latitude,
+          fromLon: incident.longitude,
+          toLat: hospital.latitude,
+          toLon: hospital.longitude,
+        )
+        .then((route) {
+          if (mounted) setState(() => _hospitalRoute = route);
+        })
+        .catchError((_) {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final details = ref.watch(incidentDetailProvider(widget.incident.id));
     final liveIncident = details.value?.incident ?? widget.incident;
     final canCancel = _canCancelStatus(liveIncident.status);
+    final hospitals = liveIncident.assignedHospitalId != null &&
+            !Platform.environment.containsKey('FLUTTER_TEST')
+        ? ref.watch(verifiedHospitalsProvider).value
+        : null;
+    HospitalResource? selectedHospital;
+    if (hospitals != null && liveIncident.assignedHospitalId != null) {
+      for (final h in hospitals) {
+        if (h.id == liveIncident.assignedHospitalId) {
+          selectedHospital = h;
+          break;
+        }
+      }
+    }
+    _maybeFetchHospitalRoute(liveIncident, selectedHospital);
+
+    final ambulances = liveIncident.assignedAmbulanceId != null &&
+            !Platform.environment.containsKey('FLUTTER_TEST')
+        ? ref.watch(ambulancesProvider).value
+        : null;
+    AmbulanceResource? selectedAmbulance;
+    if (ambulances != null && liveIncident.assignedAmbulanceId != null) {
+      for (final a in ambulances) {
+        if (a.id == liveIncident.assignedAmbulanceId) {
+          selectedAmbulance = a;
+          break;
+        }
+      }
+    }
+
+    final polylines = <gmap.Polyline>{
+      if (_hospitalRoute != null && _hospitalRoute!.coordinates.length >= 2)
+        gmap.Polyline(
+          polylineId: const gmap.PolylineId('active_hospital_route'),
+          color: AppTheme.blue,
+          width: 4,
+          points: _hospitalRoute!.coordinates
+              .map((c) => gmap.LatLng(c.latitude, c.longitude))
+              .toList(),
+        ),
+    };
+
     final mapMarkers = <SmartAidMapMarker>[
       SmartAidMapMarker(
         id: liveIncident.id,
@@ -139,6 +208,25 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
             ? EmergencyMarkerPriority.high
             : EmergencyMarkerPriority.standard,
       ),
+      if (selectedHospital != null)
+        SmartAidMapMarker(
+          id: 'hosp_${selectedHospital.id}',
+          latitude: selectedHospital.latitude,
+          longitude: selectedHospital.longitude,
+          title: selectedHospital.name,
+          kind: SmartAidMarkerKind.hospital,
+          isHospital: true,
+        ),
+      if (selectedAmbulance?.latitude != null &&
+          selectedAmbulance?.longitude != null)
+        SmartAidMapMarker(
+          id: 'amb_${selectedAmbulance!.id}',
+          latitude: selectedAmbulance.latitude!,
+          longitude: selectedAmbulance.longitude!,
+          title: selectedAmbulance.callSign,
+          subtitle: selectedAmbulance.status,
+          kind: SmartAidMarkerKind.ambulance,
+        ),
       for (final responder
           in details.value?.responders ?? const <EmergencyResponder>[])
         if (responder.hasCoordinates)
@@ -198,6 +286,7 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
               height: 230,
               showFilters: true,
               markers: mapMarkers,
+              polylines: polylines,
             ),
             const SizedBox(height: 10),
             Align(
@@ -248,6 +337,57 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
                   ),
                   const Divider(height: 22),
                   _detail(context, l.text('incidentId'), liveIncident.id),
+                  if (liveIncident.notes != null &&
+                      liveIncident.notes!.trim().isNotEmpty) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('emergencyNotes'),
+                      liveIncident.notes!,
+                    ),
+                  ],
+                  if (liveIncident.assignedAmbulanceId != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('assignedAmbulance'),
+                      selectedAmbulance?.callSign ??
+                          liveIncident.assignedAmbulanceId!,
+                    ),
+                  ],
+                  if (liveIncident.etaToSceneMinutes != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('etaToScene'),
+                      '${liveIncident.etaToSceneMinutes} ${l.text('minutes')}',
+                    ),
+                  ],
+                  if (liveIncident.assignedHospitalId != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('selectedHospital'),
+                      selectedHospital?.name ??
+                          liveIncident.assignedHospitalId!,
+                    ),
+                  ],
+                  if (liveIncident.etaToHospitalMinutes != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('etaToHospital'),
+                      '${liveIncident.etaToHospitalMinutes} ${l.text('minutes')}',
+                    ),
+                  ],
+                  if (liveIncident.assignedDoctorId != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('assignedDoctor'),
+                      liveIncident.assignedDoctorId!,
+                    ),
+                  ],
                 ],
               ),
             ),

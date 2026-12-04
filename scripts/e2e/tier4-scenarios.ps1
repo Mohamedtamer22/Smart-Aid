@@ -1,4 +1,4 @@
-# ==============================================================================
+﻿# ==============================================================================
 # Smart Aid Platform — E2E Test Suite: Tier 4 Real-World Scenarios (8 Scenarios)
 # 8 Multi-Persona End-to-End Application Workloads (T4-SCEN-01 through T4-SCEN-08)
 # Aligned strictly with PROJECT.md F01-F14, TEST_INFRA.md, and ORIGINAL_REQUEST.md R1-R5.
@@ -278,6 +278,8 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F06-F05' -TestId 'T4-SCEN-02' `
 
         $inc1 = $null
         $inc2 = $null
+        $bankId = $null
+        $oNegBefore = $null
         try {
             $act = Invoke-SmartAidApi -Method 'POST' -Url '/api/disaster/activate' -Body @{
                 disasterType  = 'MULTI_VEHICLE_COLLISION'
@@ -328,6 +330,24 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F06-F05' -TestId 'T4-SCEN-02' `
             Assert-That (@($mapFeed.Body.ambulances).Count -ge 1) 'Map feed must include ambulances.'
             Assert-That (@($mapFeed.Body.hospitals).Count -ge 1) 'Map feed must include hospitals.'
 
+            $banks = Invoke-SmartAidApi -Method 'GET' -Url '/api/blood-banks' -AccessToken $blood.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $banks.StatusCode -Expected 200 -Context 'SCEN-02 blood banks'
+            $ownedBank = @($banks.Body) | Where-Object { $_.name -match 'National Central Blood Bank' } | Select-Object -First 1
+            if ($null -eq $ownedBank) { $ownedBank = @($banks.Body) | Select-Object -First 1 }
+            Assert-That ($null -ne $ownedBank) 'Seeded blood bank must exist.'
+            $bankId = $ownedBank.id
+
+            $invBefore = Invoke-SmartAidApi -Method 'GET' -Url "/api/blood-banks/$bankId/inventory" -AccessToken $blood.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $invBefore.StatusCode -Expected 200 -Context 'SCEN-02 blood inventory'
+            $oNegRow = @($invBefore.Body) | Where-Object { $_.bloodGroup -eq 'O-' } | Select-Object -First 1
+            if ($null -ne $oNegRow) {
+                $oNegBefore = [int]$oNegRow.unitsAvailable
+                if ($oNegBefore -lt 4) {
+                    [void](Invoke-SmartAidApi -Method 'PUT' -Url "/api/blood-banks/$bankId/inventory/O-" `
+                        -Body @{ unitsAvailable = 6 } -AccessToken $blood.AccessToken -BaseUrl $BaseUrl)
+                }
+            }
+
             $bloodReq = Invoke-SmartAidApi -Method 'POST' -Url '/api/blood-requests' -Body @{
                 incidentId     = $inc1.id
                 bloodGroup     = 'O-'
@@ -339,6 +359,8 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F06-F05' -TestId 'T4-SCEN-02' `
             $alloc = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/blood-requests/$($bloodReq.Body.id)/status" `
                 -Body @{ status = 'ALLOCATED' } -AccessToken $blood.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $alloc.StatusCode -Expected 200 -Context 'SCEN-02 blood allocated'
+            Assert-JsonField -Body $alloc.Body -Field 'bloodBankId' -ExpectedValue $bankId -Context 'SCEN-02 resolved bloodBankId'
+            Assert-JsonField -Body $alloc.Body -Field 'inventoryDeducted' -ExpectedValue $true -Context 'SCEN-02 inventoryDeducted'
 
             $disp = Invoke-SmartAidApi -Method 'PATCH' -Url "/api/blood-requests/$($bloodReq.Body.id)/status" `
                 -Body @{ status = 'DISPATCHED' } -AccessToken $blood.AccessToken -BaseUrl $BaseUrl
@@ -348,6 +370,12 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F06-F05' -TestId 'T4-SCEN-02' `
             Assert-StatusCode -Actual $deact.StatusCode -Expected 200 -Context 'SCEN-02 deactivate disaster'
             Assert-JsonField -Body $deact.Body -Field 'active' -ExpectedValue $false -Context 'SCEN-02 inactive'
         } finally {
+            if ($null -ne $bankId -and $null -ne $oNegBefore) {
+                try {
+                    [void](Invoke-SmartAidApi -Method 'PUT' -Url "/api/blood-banks/$bankId/inventory/O-" `
+                        -Body @{ unitsAvailable = $oNegBefore } -AccessToken $blood.AccessToken -BaseUrl $BaseUrl)
+                } catch {}
+            }
             try {
                 $st = Invoke-SmartAidApi -Method 'GET' -Url '/api/disaster/status' -AccessToken $ems.AccessToken -BaseUrl $BaseUrl
                 if ($st.StatusCode -eq 200 -and $st.Body.active -eq $true) {
@@ -408,6 +436,8 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F11-F07' -TestId 'T4-SCEN-03' `
 
         $inc1 = $null
         $inc2 = $null
+        $bankId = $null
+        $oNegBefore = $null
         try {
             $syncKey = "e2e-$($global:E2ERunId)-scen03-queued"
             $triage = @{
@@ -491,11 +521,14 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F07' -TestId 'T4-SCEN-04' `
         $gauzeMedId = $null
         $stockBefore = $null
         $gauzePrice = $null
+        $bankId = $null
+        $oNegBefore = $null
         try {
-            # 1. Telemedicine booking & confirmation
+            # 1. Telemedicine booking & confirmation (owned DEMO • Dr. Amina Hassan)
             $provs = Invoke-SmartAidApi -Method 'GET' -Url '/api/medical-providers?type=DOCTOR' -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $provs.StatusCode -Expected 200 -Context 'SCEN-04 providers'
-            $teleDoc = @($provs.Body) | Where-Object { [bool]$_.telemedicineEnabled } | Select-Object -First 1
+            $teleDoc = @($provs.Body) | Where-Object { $_.name -match 'Amina Hassan' -and [bool]$_.telemedicineEnabled } | Select-Object -First 1
+            if ($null -eq $teleDoc) { $teleDoc = @($provs.Body) | Where-Object { [bool]$_.telemedicineEnabled } | Select-Object -First 1 }
             Assert-That ($null -ne $teleDoc) 'Telemedicine doctor provider must exist.'
 
             $pAppt = Invoke-SmartAidApi -Method 'POST' -Url '/api/provider-appointments' -Body @{
@@ -511,10 +544,11 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F07' -TestId 'T4-SCEN-04' `
             Assert-StatusCode -Actual $docConfirm.StatusCode -Expected 200 -Context 'SCEN-04 doctor confirm'
             Assert-JsonField -Body $docConfirm.Body -Field 'status' -ExpectedValue 'CONFIRMED' -Context 'SCEN-04 confirmed'
 
-            # 2. Lab booking, IN_PROGRESS, PUT result, cross-tenant 403, citizen report
+            # 2. Lab booking, IN_PROGRESS, PUT result, cross-tenant 403, citizen report (owned DEMO • Cairo Diagnostics)
             $labs = Invoke-SmartAidApi -Method 'GET' -Url '/api/laboratories' -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $labs.StatusCode -Expected 200 -Context 'SCEN-04 laboratories'
-            $lab = @($labs.Body) | Select-Object -First 1
+            $lab = @($labs.Body) | Where-Object { $_.name -match 'Cairo Diagnostics' } | Select-Object -First 1
+            if ($null -eq $lab) { $lab = @($labs.Body) | Select-Object -First 1 }
             $svcs = Invoke-SmartAidApi -Method 'GET' -Url "/api/laboratories/$($lab.id)/services" -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $svcs.StatusCode -Expected 200 -Context 'SCEN-04 lab services'
             $troponin = @($svcs.Body) | Where-Object { $_.serviceName -match 'Troponin' } | Select-Object -First 1
@@ -540,17 +574,26 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F07' -TestId 'T4-SCEN-04' `
                 -AccessToken $c2.AccessToken -BaseUrl $BaseUrl
             Assert-ApiErrorCode -Response $crossLab -ExpectedStatus 403 -ExpectedCode 'ACCESS_DENIED' -Context 'SCEN-04 cross-tenant lab guard'
 
+            $unauthLabFile = Invoke-SmartAidApi -Method 'GET' -Url "/api/lab-appointments/$($lAppt.Body.id)/result-file" -BaseUrl $BaseUrl
+            Assert-ApiErrorCode -Response $unauthLabFile -ExpectedStatus 401 -ExpectedCode 'UNAUTHENTICATED' -Context 'SCEN-04 lab result-file unauth'
+
             $report = Invoke-SmartAidApi -Method 'GET' -Url "/api/lab-appointments/$($lAppt.Body.id)/report" `
                 -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $report.StatusCode -Expected 200 -Context 'SCEN-04 lab report'
             Assert-JsonField -Body $report.Body -Field 'resultSummary' -ExpectedValue $summary -Context 'SCEN-04 report summary'
 
-            # 3. Pharmacy Rx guard + OTC order + stock decrement + delivery telemetry
+            # 3. Pharmacy Rx guard + Phase 7 RX_PENDING + Expired Donation block + Cross-Org 403 + OTC order + delivery telemetry
             $phs = Invoke-SmartAidApi -Method 'GET' -Url '/api/pharmacies' -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $phs.StatusCode -Expected 200 -Context 'SCEN-04 pharmacies'
             $ph = @($phs.Body) | Where-Object { $_.name -match 'Nile 24/7' } | Select-Object -First 1
             if ($null -eq $ph) { $ph = @($phs.Body) | Select-Object -First 1 }
             $phId = $ph.id
+
+            $unownedPharm = @($phs.Body) | Where-Object { $_.id -ne $phId } | Select-Object -First 1
+            if ($null -ne $unownedPharm) {
+                $crossPharm = Invoke-SmartAidApi -Method 'GET' -Url "/api/pharmacies/$($unownedPharm.id)/orders" -AccessToken $pharm.AccessToken -BaseUrl $BaseUrl
+                Assert-ApiErrorCode -Response $crossPharm -ExpectedStatus 403 -ExpectedCode 'ACCESS_DENIED' -Context 'SCEN-04 cross-pharmacy orders 403'
+            }
 
             $inv = Invoke-SmartAidApi -Method 'GET' -Url "/api/pharmacies/$phId/inventory" -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $inv.StatusCode -Expected 200 -Context 'SCEN-04 inventory'
@@ -564,6 +607,31 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F07' -TestId 'T4-SCEN-04' `
                 deliveryRequested = $false
             } -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-ApiErrorCode -Response $rxBlocked -ExpectedStatus 403 -ExpectedCode 'PRESCRIPTION_REQUIRED' -Context 'SCEN-04 Rx guard'
+
+            $rxPending = Invoke-SmartAidApi -Method 'POST' -Url '/api/pharmacies/orders' -Body @{
+                pharmacyId            = $phId
+                medicineId            = $rxMed.medicineId
+                quantity              = 1
+                deliveryRequested     = $false
+                prescriptionReference = "RX-SCEN04-$($global:E2ERunId)"
+            } -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $rxPending.StatusCode -Expected 201 -Context 'SCEN-04 RX_PENDING'
+            Assert-JsonField -Body $rxPending.Body -Field 'orderStatus' -ExpectedValue 'RX_PENDING' -Context 'SCEN-04 RX_PENDING status'
+
+            $rxReject = Invoke-SmartAidApi -Method 'POST' -Url "/api/pharmacies/orders/$($rxPending.Body.id)/verify-prescription" `
+                -Body @{ approved = $false; reason = 'E2E prescription verification test' } -AccessToken $pharm.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $rxReject.StatusCode -Expected 200 -Context 'SCEN-04 Rx verify reject'
+            Assert-JsonField -Body $rxReject.Body -Field 'orderStatus' -ExpectedValue 'REJECTED' -Context 'SCEN-04 Rx rejected'
+
+            $expiredDonation = Invoke-SmartAidApi -Method 'POST' -Url '/api/medicine-donations' -Body @{
+                pharmacyId               = $phId
+                medicineName             = 'Expired Paracetamol E2E'
+                quantity                 = 1
+                expiryDate               = (Get-Date).AddDays(-1).ToString('yyyy-MM-dd')
+                sealedPackagingConfirmed = $true
+                isPrescriptionMedicine   = $false
+            } -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
+            Assert-ApiErrorCode -Response $expiredDonation -ExpectedStatus 400 -ExpectedCode 'VALIDATION_ERROR' -Context 'SCEN-04 expired donation blocked'
 
             $gauze = @($inv.Body) | Where-Object { -not $_.prescriptionRequired -and $_.stockQuantity -ge 1 } | Select-Object -First 1
             Assert-That ($null -ne $gauze) 'Seeded OTC supply with stock >= 1 must exist.'
@@ -605,7 +673,22 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F07' -TestId 'T4-SCEN-04' `
                 -Body @{ status = 'DELIVERED' } -AccessToken $pharm.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $delivDone.StatusCode -Expected 200 -Context 'SCEN-04 DELIVERED'
 
-            # 4. Blood Bank inventory & request allocation
+            # 4. Blood Bank inventory & request allocation (owned DEMO • National Central Blood Bank)
+            $banks = Invoke-SmartAidApi -Method 'GET' -Url '/api/blood-banks' -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
+            Assert-StatusCode -Actual $banks.StatusCode -Expected 200 -Context 'SCEN-04 blood banks'
+            $ownedBank = @($banks.Body) | Where-Object { $_.name -match 'National Central Blood Bank' } | Select-Object -First 1
+            if ($null -eq $ownedBank) { $ownedBank = @($banks.Body) | Select-Object -First 1 }
+            $bankId = $ownedBank.id
+            $bankInv = Invoke-SmartAidApi -Method 'GET' -Url "/api/blood-banks/$bankId/inventory" -AccessToken $blood.AccessToken -BaseUrl $BaseUrl
+            $oNegRow = @($bankInv.Body) | Where-Object { $_.bloodGroup -eq 'O-' } | Select-Object -First 1
+            if ($null -ne $oNegRow) {
+                $oNegBefore = [int]$oNegRow.unitsAvailable
+                if ($oNegBefore -lt 1) {
+                    [void](Invoke-SmartAidApi -Method 'PUT' -Url "/api/blood-banks/$bankId/inventory/O-" `
+                        -Body @{ unitsAvailable = 2 } -AccessToken $blood.AccessToken -BaseUrl $BaseUrl)
+                }
+            }
+
             $bInv = Invoke-SmartAidApi -Method 'GET' -Url '/api/blood-banks/inventory?bloodGroup=O-' -AccessToken $c1.AccessToken -BaseUrl $BaseUrl
             Assert-StatusCode -Actual $bInv.StatusCode -Expected 200 -Context 'SCEN-04 blood O- inventory'
             Assert-That (@($bInv.Body).Count -ge 1) 'O- blood inventory must be available.'
@@ -622,6 +705,12 @@ Register-TestCase -Tier 'Tier 4' -FeatureId 'F07' -TestId 'T4-SCEN-04' `
             Assert-StatusCode -Actual $bAlloc.StatusCode -Expected 200 -Context 'SCEN-04 blood allocate'
             Assert-JsonField -Body $bAlloc.Body -Field 'status' -ExpectedValue 'ALLOCATED' -Context 'SCEN-04 ALLOCATED'
         } finally {
+            if ($null -ne $bankId -and $null -ne $oNegBefore) {
+                try {
+                    [void](Invoke-SmartAidApi -Method 'PUT' -Url "/api/blood-banks/$bankId/inventory/O-" `
+                        -Body @{ unitsAvailable = $oNegBefore } -AccessToken $blood.AccessToken -BaseUrl $BaseUrl)
+                } catch {}
+            }
             if ($null -ne $phId -and $null -ne $gauzeMedId -and $null -ne $stockBefore) {
                 try {
                     [void](Invoke-SmartAidApi -Method 'PUT' -Url "/api/pharmacies/$phId/inventory/$gauzeMedId" `

@@ -1,9 +1,13 @@
 package com.smartaid.platform.analytics;
 
 import com.smartaid.platform.common.SandboxAdapterStatus;
+import com.smartaid.platform.config.SmartErProperties;
+import com.smartaid.platform.config.SystemWeightsService;
 import com.smartaid.platform.incident.Incident;
 import com.smartaid.platform.incident.IncidentRepository;
 import com.smartaid.platform.incident.IncidentStatus;
+import com.smartaid.platform.notification.FcmPushAdapter;
+import com.smartaid.platform.notification.SandboxFcmPushAdapter;
 import com.smartaid.platform.resource.AedDeviceRepository;
 import com.smartaid.platform.resource.AmbulanceRepository;
 import com.smartaid.platform.smarter.Hospital;
@@ -20,13 +24,16 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
 public class AnalyticsService {
     private static final double SANDBOX_BASELINE_RESPONSE_MINUTES = 8.4;
     private static final double SANDBOX_BASELINE_ACCEPTANCE_PERCENT = 91.5;
+    private static final SmartErProperties FALLBACK_WEIGHTS = new SmartErProperties(0.30, 0.30, 0.25, 0.15);
     private static final String RESEARCH_DISCLAIMER =
         "Simulated comparison using straight-line 39 km/h ETA heuristic, fixed Random(42) baseline, and seeded/manual congestion values; not live traffic or clinical telemetry.";
 
@@ -37,6 +44,8 @@ public class AnalyticsService {
     private final AedDeviceRepository aeds;
     private final AmbulanceRepository ambulances;
     private final EmergencyResponseRepository emergencyResponses;
+    private final FcmPushAdapter fcmPushAdapter;
+    private final SystemWeightsService weightsService;
 
     public AnalyticsService(
         IncidentRepository incidents,
@@ -47,6 +56,34 @@ public class AnalyticsService {
         AmbulanceRepository ambulances,
         EmergencyResponseRepository emergencyResponses
     ) {
+        this(incidents, hospitals, capabilities, smartEr, aeds, ambulances, emergencyResponses, new SandboxFcmPushAdapter(), null);
+    }
+
+    public AnalyticsService(
+        IncidentRepository incidents,
+        HospitalRepository hospitals,
+        HospitalCapabilityRepository capabilities,
+        SmartErService smartEr,
+        AedDeviceRepository aeds,
+        AmbulanceRepository ambulances,
+        EmergencyResponseRepository emergencyResponses,
+        FcmPushAdapter fcmPushAdapter
+    ) {
+        this(incidents, hospitals, capabilities, smartEr, aeds, ambulances, emergencyResponses, fcmPushAdapter, null);
+    }
+
+    @Autowired
+    public AnalyticsService(
+        IncidentRepository incidents,
+        HospitalRepository hospitals,
+        HospitalCapabilityRepository capabilities,
+        SmartErService smartEr,
+        AedDeviceRepository aeds,
+        AmbulanceRepository ambulances,
+        EmergencyResponseRepository emergencyResponses,
+        FcmPushAdapter fcmPushAdapter,
+        SystemWeightsService weightsService
+    ) {
         this.incidents = incidents;
         this.hospitals = hospitals;
         this.capabilities = capabilities;
@@ -54,6 +91,8 @@ public class AnalyticsService {
         this.aeds = aeds;
         this.ambulances = ambulances;
         this.emergencyResponses = emergencyResponses;
+        this.fcmPushAdapter = fcmPushAdapter != null ? fcmPushAdapter : new SandboxFcmPushAdapter();
+        this.weightsService = weightsService;
     }
 
     public AnalyticsDtos.DashboardOverview getDashboard() {
@@ -171,7 +210,8 @@ public class AnalyticsService {
                 true,
                 "DEMO • LOCAL_SANDBOX",
                 "Falls back to documented demo KPIs (8.4 min, 91.5%) when mission timing rows are absent and uses Random(42) benchmark comparisons."
-            )
+            ),
+            fcmPushAdapter.adapterStatus()
         );
     }
 
@@ -212,11 +252,19 @@ public class AnalyticsService {
                 return new SmartErService.HospitalCandidate(h.getId(), h.getName(), h.isVerified(), eta, hasSpec, hasRes, cong);
             }).toList();
 
+            // Strategy 3: Smart ER Recommendation (weighted clinical & logistical multi-criteria)
+            List<SmartErService.HospitalRecommendation> ranked = smartEr.rank(candidates);
+            Map<UUID, SmartErService.HospitalRecommendation> rankedByHospitalId = ranked.stream()
+                .filter(rec -> rec.hospitalId() != null)
+                .collect(Collectors.toMap(SmartErService.HospitalRecommendation::hospitalId, rec -> rec, (a, b) -> a));
+            double longestEta = candidates.stream().mapToDouble(SmartErService.HospitalCandidate::etaMinutes).max().orElse(1.0);
+            SmartErProperties weights = weightsService != null ? weightsService.smartErWeights() : FALLBACK_WEIGHTS;
+
             // Strategy 1: Nearest Hospital (strictly minimum ETA)
             SmartErService.HospitalCandidate nearestCandidate = candidates.stream()
                 .min(Comparator.comparingInt(SmartErService.HospitalCandidate::etaMinutes))
                 .orElse(candidates.get(0));
-            double nearestScore = evaluateScore(nearestCandidate);
+            double nearestScore = evaluateScore(nearestCandidate, longestEta, rankedByHospitalId, weights);
             AnalyticsDtos.StrategyEvaluation nearestEval = new AnalyticsDtos.StrategyEvaluation(
                 "Nearest Hospital",
                 nearestCandidate.name(),
@@ -230,7 +278,7 @@ public class AnalyticsService {
 
             // Strategy 2: Random Suitable Hospital (reproducible seed)
             SmartErService.HospitalCandidate randomCandidate = candidates.get(rng.nextInt(candidates.size()));
-            double randomScore = evaluateScore(randomCandidate);
+            double randomScore = evaluateScore(randomCandidate, longestEta, rankedByHospitalId, weights);
             AnalyticsDtos.StrategyEvaluation randomEval = new AnalyticsDtos.StrategyEvaluation(
                 "Random Suitable Hospital",
                 randomCandidate.name(),
@@ -242,8 +290,6 @@ public class AnalyticsService {
                 "Simulates arbitrary destination without algorithmic matching."
             );
 
-            // Strategy 3: Smart ER Recommendation (weighted clinical & logistical multi-criteria)
-            List<SmartErService.HospitalRecommendation> ranked = smartEr.rank(candidates);
             SmartErService.HospitalRecommendation topRec = !ranked.isEmpty() ? ranked.get(0) : null;
             SmartErService.HospitalCandidate smartErCandidate = topRec != null
                 ? candidates.stream().filter(c -> c.hospitalId() != null && c.hospitalId().equals(topRec.hospitalId())).findFirst().orElse(nearestCandidate)
@@ -300,14 +346,28 @@ public class AnalyticsService {
         );
     }
 
-    private double evaluateScore(SmartErService.HospitalCandidate c) {
-        double spec = c.specialtyMatch() ? 100.0 : 0.0;
-        double res = c.resourcesAvailable() ? 100.0 : 0.0;
-        double timeScore = Math.max(0.0, 100.0 - (c.etaMinutes() * 2.5));
-        int cong = c.congestionPercent() != null ? c.congestionPercent() : 30;
-        double congScore = Math.max(0.0, 100.0 - cong);
-        double composite = (timeScore * 0.30) + (res * 0.30) + (spec * 0.25) + (congScore * 0.15);
-        return Math.round(composite * 10.0) / 10.0;
+    private double evaluateScore(
+        SmartErService.HospitalCandidate c,
+        double longestEta,
+        Map<UUID, SmartErService.HospitalRecommendation> rankedByHospitalId,
+        SmartErProperties weights
+    ) {
+        if (c.hospitalId() != null) {
+            SmartErService.HospitalRecommendation rec = rankedByHospitalId.get(c.hospitalId());
+            if (rec != null) {
+                return rec.score();
+            }
+        }
+        SmartErProperties effectiveWeights = (weights != null && weights.totalWeight() > 0) ? weights : FALLBACK_WEIGHTS;
+        double travel = Math.max(0.0, 100.0 * (1.0 - c.etaMinutes() / Math.max(longestEta, 1.0)));
+        double capability = c.resourcesAvailable() ? 100.0 : 0.0;
+        double specialty = c.specialtyMatch() ? 100.0 : 0.0;
+        double congestion = c.congestionPercent() == null ? 0.0 : 100.0 - c.congestionPercent();
+        double raw = effectiveWeights.travelTimeWeight() * travel
+            + effectiveWeights.capabilityWeight() * capability
+            + effectiveWeights.specialtyWeight() * specialty
+            + effectiveWeights.congestionWeight() * congestion;
+        return Math.round((raw / effectiveWeights.totalWeight()) * 100.0) / 100.0;
     }
 
     private double round1(double value) {

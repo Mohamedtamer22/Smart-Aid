@@ -4,6 +4,7 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/language_toggle_button.dart';
+import '../../shared/widgets/notification_bell_button.dart';
 import '../analytics/analytics_page.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
@@ -61,6 +62,7 @@ class AdminDashboardPage extends ConsumerWidget {
         ),
         actions: [
           const LanguageToggleButton(isCompact: true),
+          const NotificationBellButton(),
           IconButton(
             tooltip: l.text('liveMap'),
             icon: const Icon(Icons.map_outlined),

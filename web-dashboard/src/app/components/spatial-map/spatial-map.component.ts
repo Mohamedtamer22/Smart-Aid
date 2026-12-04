@@ -1,9 +1,11 @@
 import {
+  AfterViewInit,
   Component,
   ElementRef,
   EventEmitter,
   Input,
   OnChanges,
+  OnDestroy,
   Output,
   SimpleChanges,
   ViewChild,
@@ -11,20 +13,27 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import * as L from 'leaflet';
 import {
   AedMarker,
   AmbulanceMarker,
   AppLang,
   DEFAULT_MAP_FILTERS,
   HospitalItem,
+  MapActiveRoute,
+  MapBloodBankMarker,
   MapFeedResponse,
   MapFilterState,
   MapIncidentMarker,
+  MapLaboratoryMarker,
+  MapPharmacyMarker,
+  MapProviderMarker,
   MapResponderMarker,
+  MapRouteResponse,
   R5_PROTOTYPE_DISCLAIMER,
   R5_PROTOTYPE_DISCLAIMER_AR,
 } from '../../core/ecc.models';
-import { ECC_I18N, EccStrings } from '../../core/i18n';
+import { ECC_I18N, EccStrings, translateEnum } from '../../core/i18n';
 
 export const MAP_WIDTH = 900;
 export const MAP_HEIGHT = 560;
@@ -52,7 +61,16 @@ export interface ProjectionContext {
   scale: number;
 }
 
-export type MarkerKind = 'incident' | 'responder' | 'hospital' | 'aed' | 'ambulance';
+export type MarkerKind =
+  | 'incident'
+  | 'responder'
+  | 'hospital'
+  | 'aed'
+  | 'ambulance'
+  | 'pharmacy'
+  | 'bloodBank'
+  | 'laboratory'
+  | 'provider';
 
 export interface PlottedMarker {
   key: string;
@@ -73,6 +91,19 @@ export interface PlottedMarker {
   hospital?: HospitalItem;
   aed?: AedMarker;
   ambulance?: AmbulanceMarker;
+  pharmacy?: MapPharmacyMarker;
+  bloodBank?: MapBloodBankMarker;
+  laboratory?: MapLaboratoryMarker;
+  provider?: MapProviderMarker;
+}
+
+export interface PlottedRouteLine {
+  key: string;
+  label: string;
+  pointsAttr: string;
+  distanceKm: string;
+  etaMin: number;
+  color: string;
 }
 
 export function isValidCoordinate(lat: unknown, lon: unknown): boolean {
@@ -106,7 +137,6 @@ export function computeBoundsWithPadding(
     if (pt.longitude > maxLon) maxLon = pt.longitude;
   }
 
-  // Zero-span padding for single-point or tightly co-located markers
   if (maxLat - minLat < 0.02) {
     const midLat = (minLat + maxLat) / 2;
     minLat = midLat - 0.015;
@@ -197,6 +227,15 @@ const NILE_RIVER_POINTS: ReadonlyArray<{ lat: number; lon: number }> = [
   { lat: 30.145, lon: 31.244 },
 ];
 
+function isHeadlessMapEnvironment(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return true;
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent ?? '')) return true;
+  if (typeof process !== 'undefined' && process.env && (process.env['VITEST'] || process.env['NODE_ENV'] === 'test')) {
+    return true;
+  }
+  return false;
+}
+
 @Component({
   selector: 'app-spatial-map',
   standalone: true,
@@ -204,28 +243,48 @@ const NILE_RIVER_POINTS: ReadonlyArray<{ lat: number; lon: number }> = [
   templateUrl: './spatial-map.component.html',
   styleUrl: './spatial-map.component.css',
 })
-export class SpatialMapComponent implements OnChanges {
+export class SpatialMapComponent implements OnChanges, AfterViewInit, OnDestroy {
   @Input() feed: MapFeedResponse | null = null;
   @Input() filters: MapFilterState = { ...DEFAULT_MAP_FILTERS };
   @Input() loading = false;
+  @Input() errorMessage: string | null = null;
   @Input() canDispatch = false;
   @Input() selectedIncidentId: string | null = null;
+  @Input() activeRoute: MapRouteResponse | null = null;
   @Input() lang: AppLang = 'en';
 
   @Output() filtersChange = new EventEmitter<MapFilterState>();
   @Output() refreshRequested = new EventEmitter<void>();
   @Output() inspectSmartEr = new EventEmitter<string>();
   @Output() openDispatch = new EventEmitter<string>();
+  @Output() routeRequested = new EventEmitter<{
+    fromLat: number;
+    fromLon: number;
+    toLat: number;
+    toLon: number;
+    label?: string;
+  }>();
+  @Output() routeCleared = new EventEmitter<void>();
 
   @ViewChild('mapSvg') mapSvgRef?: ElementRef<SVGSVGElement>;
+  @ViewChild('leafletHost') leafletHostRef?: ElementRef<HTMLDivElement>;
   @ViewChild('drawerPanel') drawerPanelRef?: ElementRef<HTMLElement>;
 
   readonly mapWidth = MAP_WIDTH;
   readonly mapHeight = MAP_HEIGHT;
   readonly fallbackDisclaimer = R5_PROTOTYPE_DISCLAIMER;
+  readonly headlessEnv = isHeadlessMapEnvironment();
+
+  readonly useFallbackSvgSig = signal<boolean>(this.headlessEnv);
+  readonly geoErrorSig = signal<string | null>(null);
+  readonly userLocationSig = signal<{ latitude: number; longitude: number } | null>(null);
 
   get t(): EccStrings {
     return ECC_I18N[this.lang];
+  }
+
+  get useFallbackSvg(): boolean {
+    return this.useFallbackSvgSig();
   }
 
   draftFilters: MapFilterState = { ...DEFAULT_MAP_FILTERS };
@@ -236,8 +295,13 @@ export class SpatialMapComponent implements OnChanges {
   private readonly selectedMarkerKeySig = signal<string | null>(null);
 
   private readonly plottedMarkersSig = signal<PlottedMarker[]>([]);
+  private readonly plottedRoutesSig = signal<PlottedRouteLine[]>([]);
   private readonly projectionSig = signal<ProjectionContext>(createProjection(CAIRO_DEFAULT_BOUNDS));
   private readonly skippedNullCoordCountSig = signal<number>(0);
+
+  private leafletMap: L.Map | null = null;
+  private leafletMarkersLayer: L.LayerGroup | null = null;
+  private leafletRoutesLayer: L.LayerGroup | null = null;
 
   get zoom(): number {
     return this.zoomSig();
@@ -257,6 +321,9 @@ export class SpatialMapComponent implements OnChanges {
   get plottedMarkers(): PlottedMarker[] {
     return this.plottedMarkersSig();
   }
+  get plottedRoutes(): PlottedRouteLine[] {
+    return this.plottedRoutesSig();
+  }
   get projection(): ProjectionContext {
     return this.projectionSig();
   }
@@ -271,19 +338,90 @@ export class SpatialMapComponent implements OnChanges {
   private dragStartPanY = 0;
   private lastMarkerTriggerEl: HTMLElement | SVGElement | null = null;
 
+  ngAfterViewInit(): void {
+    if (!this.useFallbackSvgSig()) {
+      this.initLeaflet();
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.destroyLeaflet();
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['filters']) {
-      this.draftFilters = { ...this.filters };
+      this.draftFilters = { ...DEFAULT_MAP_FILTERS, ...this.filters };
     }
-    if (changes['feed'] || changes['filters']) {
+    if (changes['feed'] || changes['filters'] || changes['activeRoute'] || changes['lang']) {
       this.recomputePlot();
+      if (!this.useFallbackSvgSig()) {
+        this.syncLeafletLayers();
+      }
     }
     if (changes['selectedIncidentId'] && this.selectedIncidentId) {
       const targetKey = `incident:${this.selectedIncidentId}`;
-      if (this.plottedMarkers.some((m) => m.key === targetKey)) {
+      const match = this.plottedMarkers.find((m) => m.key === targetKey);
+      if (match) {
         this.selectedMarkerKeySig.set(targetKey);
+        if (this.leafletMap && !this.useFallbackSvgSig()) {
+          this.leafletMap.setView([match.latitude, match.longitude], Math.max(this.leafletMap.getZoom(), 14));
+        }
       }
     }
+  }
+
+  labelFor(code: unknown): string {
+    return translateEnum(this.lang, code);
+  }
+
+  toggleMapRenderer(): void {
+    const nextFallback = !this.useFallbackSvgSig();
+    this.useFallbackSvgSig.set(nextFallback);
+    if (nextFallback) {
+      this.destroyLeaflet();
+    } else if (!this.headlessEnv) {
+      queueMicrotask(() => this.initLeaflet());
+    }
+  }
+
+  locateMe(): void {
+    this.geoErrorSig.set(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      this.geoErrorSig.set(this.t.mapGeoDenied);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        this.userLocationSig.set(coords);
+        if (this.leafletMap && !this.useFallbackSvgSig()) {
+          this.leafletMap.setView([coords.latitude, coords.longitude], 14);
+          this.syncLeafletLayers();
+        }
+      },
+      () => {
+        this.geoErrorSig.set(this.t.mapGeoDenied);
+      },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  }
+
+  requestRouteToMarker(marker: PlottedMarker): void {
+    const userPos = this.userLocationSig();
+    const firstIncident = this.feed?.incidents?.[0];
+    const origin = userPos
+      ? { lat: userPos.latitude, lon: userPos.longitude }
+      : firstIncident && isValidCoordinate(firstIncident.latitude, firstIncident.longitude)
+        ? { lat: firstIncident.latitude, lon: firstIncident.longitude }
+        : { lat: 30.0444, lon: 31.2357 };
+
+    this.routeRequested.emit({
+      fromLat: origin.lat,
+      fromLon: origin.lon,
+      toLat: marker.latitude,
+      toLon: marker.longitude,
+      label: marker.label,
+    });
   }
 
   get selectedMarker(): PlottedMarker | null {
@@ -355,6 +493,11 @@ export class SpatialMapComponent implements OnChanges {
     hospitals: number;
     aeds: number;
     ambulances: number;
+    pharmacies: number;
+    bloodBanks: number;
+    laboratories: number;
+    providers: number;
+    routes: number;
   } {
     return {
       incidents: this.feed?.incidents?.length ?? 0,
@@ -362,6 +505,11 @@ export class SpatialMapComponent implements OnChanges {
       hospitals: this.feed?.hospitals?.length ?? 0,
       aeds: this.feed?.aeds?.length ?? 0,
       ambulances: this.feed?.ambulances?.length ?? 0,
+      pharmacies: this.feed?.pharmacies?.length ?? 0,
+      bloodBanks: this.feed?.bloodBanks?.length ?? 0,
+      laboratories: this.feed?.laboratories?.length ?? 0,
+      providers: this.feed?.medicalProviders?.length ?? 0,
+      routes: (this.feed?.routes?.length ?? 0) + (this.activeRoute ? 1 : 0),
     };
   }
 
@@ -376,7 +524,12 @@ export class SpatialMapComponent implements OnChanges {
       | 'includeResponders'
       | 'includeHospitals'
       | 'includeAeds'
-      | 'includeAmbulances',
+      | 'includeAmbulances'
+      | 'includePharmacies'
+      | 'includeBloodBanks'
+      | 'includeLaboratories'
+      | 'includeProviders'
+      | 'includeRoutes',
   ): void {
     this.draftFilters = {
       ...this.draftFilters,
@@ -392,10 +545,18 @@ export class SpatialMapComponent implements OnChanges {
   }
 
   zoomIn(): void {
+    if (this.leafletMap && !this.useFallbackSvgSig()) {
+      this.leafletMap.zoomIn();
+      return;
+    }
     this.zoomSig.set(Math.min(8, Number((this.zoomSig() * 1.35).toFixed(2))));
   }
 
   zoomOut(): void {
+    if (this.leafletMap && !this.useFallbackSvgSig()) {
+      this.leafletMap.zoomOut();
+      return;
+    }
     this.zoomSig.set(Math.max(0.5, Number((this.zoomSig() / 1.35).toFixed(2))));
     const clamped = this.clampPan(this.panXSig(), this.panYSig());
     this.panXSig.set(clamped.x);
@@ -418,6 +579,13 @@ export class SpatialMapComponent implements OnChanges {
     this.panXSig.set(0);
     this.panYSig.set(0);
     this.recomputePlot();
+    if (this.leafletMap && !this.useFallbackSvgSig()) {
+      const markers = this.plottedMarkersSig();
+      if (markers.length > 0) {
+        const bounds = L.latLngBounds(markers.map((m) => [m.latitude, m.longitude] as [number, number]));
+        this.leafletMap.fitBounds(bounds.pad(0.15));
+      }
+    }
   }
 
   resetCairoCenter(): void {
@@ -426,6 +594,9 @@ export class SpatialMapComponent implements OnChanges {
     this.panXSig.set(0);
     this.panYSig.set(0);
     this.recomputePlot();
+    if (this.leafletMap && !this.useFallbackSvgSig()) {
+      this.leafletMap.setView([30.0444, 31.2357], 12);
+    }
   }
 
   onWheel(event: WheelEvent): void {
@@ -562,6 +733,114 @@ export class SpatialMapComponent implements OnChanges {
     return '#1769aa';
   }
 
+  private initLeaflet(): void {
+    const host = this.leafletHostRef?.nativeElement;
+    if (!host || this.leafletMap) return;
+    try {
+      const map = L.map(host, {
+        center: [30.0444, 31.2357],
+        zoom: 12,
+        zoomControl: false,
+      });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap contributors',
+      }).addTo(map);
+      this.leafletMarkersLayer = L.layerGroup().addTo(map);
+      this.leafletRoutesLayer = L.layerGroup().addTo(map);
+      this.leafletMap = map;
+      this.syncLeafletLayers();
+    } catch {
+      this.useFallbackSvgSig.set(true);
+    }
+  }
+
+  private destroyLeaflet(): void {
+    if (this.leafletMap) {
+      this.leafletMap.remove();
+      this.leafletMap = null;
+      this.leafletMarkersLayer = null;
+      this.leafletRoutesLayer = null;
+    }
+  }
+
+  private syncLeafletLayers(): void {
+    if (!this.leafletMap || !this.leafletMarkersLayer || !this.leafletRoutesLayer) return;
+    this.leafletMarkersLayer.clearLayers();
+    this.leafletRoutesLayer.clearLayers();
+
+    for (const m of this.plottedMarkersSig()) {
+      const icon = L.divIcon({
+        className: 'sa-leaflet-pin',
+        html: `<div style="background:${m.color};color:#fff;width:26px;height:26px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:11px;box-shadow:0 2px 6px rgba(0,0,0,.35)">${this.glyphFor(m.kind)}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+      });
+      const marker = L.marker([m.latitude, m.longitude], { icon });
+      marker.bindTooltip(`${m.label} (${m.sublabel})`);
+      marker.on('click', () => this.selectMarker(m));
+      marker.addTo(this.leafletMarkersLayer);
+    }
+
+    const userPos = this.userLocationSig();
+    if (userPos) {
+      L.circleMarker([userPos.latitude, userPos.longitude], {
+        radius: 8,
+        color: '#2563eb',
+        fillColor: '#60a5fa',
+        fillOpacity: 0.9,
+        weight: 2,
+      })
+        .bindTooltip(this.t.mapLocateMe)
+        .addTo(this.leafletMarkersLayer);
+    }
+
+    const drawRoute = (coords: number[][], color: string, label: string) => {
+      const latLngs = coords
+        .filter((c) => Array.isArray(c) && c.length >= 2)
+        .map((c) => [c[0], c[1]] as [number, number]);
+      if (latLngs.length >= 2) {
+        L.polyline(latLngs, { color, weight: 4, opacity: 0.85 })
+          .bindTooltip(label)
+          .addTo(this.leafletRoutesLayer!);
+      }
+    };
+
+    for (const r of this.feed?.routes ?? []) {
+      drawRoute(r.coordinates, '#0ea5e9', `${r.label} (${Math.round(r.estimatedDurationSeconds / 60)} min)`);
+    }
+    if (this.activeRoute) {
+      drawRoute(
+        this.activeRoute.coordinates,
+        '#f97316',
+        `${(this.activeRoute.distanceMeters / 1000).toFixed(1)} km • ${Math.round(this.activeRoute.estimatedDurationSeconds / 60)} min`,
+      );
+    }
+  }
+
+  private glyphFor(kind: MarkerKind): string {
+    switch (kind) {
+      case 'incident':
+        return '!';
+      case 'responder':
+        return 'R';
+      case 'hospital':
+        return '+';
+      case 'aed':
+        return '⚡';
+      case 'ambulance':
+        return 'A';
+      case 'pharmacy':
+        return 'Rx';
+      case 'bloodBank':
+        return 'B';
+      case 'laboratory':
+        return 'L';
+      case 'provider':
+        return 'D';
+    }
+  }
+
   private recomputePlot(): void {
     const rawPoints: Array<{ latitude: number; longitude: number }> = [];
     let skipped = 0;
@@ -603,6 +882,34 @@ export class SpatialMapComponent implements OnChanges {
           skipped++;
         }
       }
+      for (const ph of feed.pharmacies ?? []) {
+        if (isValidCoordinate(ph.latitude, ph.longitude)) {
+          rawPoints.push({ latitude: ph.latitude, longitude: ph.longitude });
+        } else {
+          skipped++;
+        }
+      }
+      for (const bb of feed.bloodBanks ?? []) {
+        if (isValidCoordinate(bb.latitude, bb.longitude)) {
+          rawPoints.push({ latitude: bb.latitude, longitude: bb.longitude });
+        } else {
+          skipped++;
+        }
+      }
+      for (const lab of feed.laboratories ?? []) {
+        if (isValidCoordinate(lab.latitude, lab.longitude)) {
+          rawPoints.push({ latitude: lab.latitude, longitude: lab.longitude });
+        } else {
+          skipped++;
+        }
+      }
+      for (const doc of feed.medicalProviders ?? []) {
+        if (isValidCoordinate(doc.latitude, doc.longitude)) {
+          rawPoints.push({ latitude: doc.latitude, longitude: doc.longitude });
+        } else {
+          skipped++;
+        }
+      }
     }
 
     this.skippedNullCoordCountSig.set(skipped);
@@ -622,8 +929,8 @@ export class SpatialMapComponent implements OnChanges {
           key: `incident:${inc.id}`,
           kind: 'incident',
           id: inc.id,
-          label: `${inc.emergencyType} (${inc.priority})`,
-          sublabel: inc.status,
+          label: `${this.labelFor(inc.emergencyType)} (${this.labelFor(inc.priority)})`,
+          sublabel: this.labelFor(inc.status),
           latitude: inc.latitude,
           longitude: inc.longitude,
           baseX: pt.x,
@@ -651,7 +958,11 @@ export class SpatialMapComponent implements OnChanges {
           kind: 'responder',
           id: resp.volunteerId,
           label: resp.displayName,
-          sublabel: resp.activeMissionId ? 'Active Mission' : resp.available ? 'Available' : 'Offline',
+          sublabel: resp.activeMissionId
+            ? this.t.activeMission
+            : resp.available
+              ? this.t.available
+              : this.labelFor('OFFLINE'),
           latitude: lat,
           longitude: lon,
           baseX: pt.x,
@@ -672,7 +983,7 @@ export class SpatialMapComponent implements OnChanges {
           kind: 'hospital',
           id: h.id,
           label: h.name,
-          sublabel: `${h.estimatedCongestion ?? '—'}% congestion`,
+          sublabel: `${h.estimatedCongestion ?? '—'}%`,
           latitude: h.latitude,
           longitude: h.longitude,
           baseX: pt.x,
@@ -693,7 +1004,7 @@ export class SpatialMapComponent implements OnChanges {
           kind: 'aed',
           id: aed.id,
           label: aed.label,
-          sublabel: aed.availabilityStatus,
+          sublabel: this.labelFor(aed.availabilityStatus),
           latitude: aed.latitude,
           longitude: aed.longitude,
           baseX: pt.x,
@@ -716,7 +1027,7 @@ export class SpatialMapComponent implements OnChanges {
           kind: 'ambulance',
           id: amb.id,
           label: amb.callSign,
-          sublabel: amb.status,
+          sublabel: this.labelFor(amb.status),
           latitude: lat,
           longitude: lon,
           baseX: pt.x,
@@ -728,10 +1039,132 @@ export class SpatialMapComponent implements OnChanges {
           ambulance: amb,
         });
       }
+
+      for (const ph of feed.pharmacies ?? []) {
+        if (!isValidCoordinate(ph.latitude, ph.longitude)) continue;
+        const pt = projectCoordinate(ph.latitude, ph.longitude, nextProj);
+        markers.push({
+          key: `pharmacy:${ph.id}`,
+          kind: 'pharmacy',
+          id: ph.id,
+          label: ph.name,
+          sublabel: ph.openingHours ?? ph.address,
+          latitude: ph.latitude,
+          longitude: ph.longitude,
+          baseX: pt.x,
+          baseY: pt.y,
+          x: pt.x,
+          y: pt.y,
+          clustered: false,
+          color: '#059669',
+          pharmacy: ph,
+        });
+      }
+
+      for (const bb of feed.bloodBanks ?? []) {
+        if (!isValidCoordinate(bb.latitude, bb.longitude)) continue;
+        const pt = projectCoordinate(bb.latitude, bb.longitude, nextProj);
+        markers.push({
+          key: `bloodBank:${bb.id}`,
+          kind: 'bloodBank',
+          id: bb.id,
+          label: bb.name,
+          sublabel: bb.address,
+          latitude: bb.latitude,
+          longitude: bb.longitude,
+          baseX: pt.x,
+          baseY: pt.y,
+          x: pt.x,
+          y: pt.y,
+          clustered: false,
+          color: '#be123c',
+          bloodBank: bb,
+        });
+      }
+
+      for (const lab of feed.laboratories ?? []) {
+        if (!isValidCoordinate(lab.latitude, lab.longitude)) continue;
+        const pt = projectCoordinate(lab.latitude, lab.longitude, nextProj);
+        markers.push({
+          key: `laboratory:${lab.id}`,
+          kind: 'laboratory',
+          id: lab.id,
+          label: lab.name,
+          sublabel: lab.address,
+          latitude: lab.latitude,
+          longitude: lab.longitude,
+          baseX: pt.x,
+          baseY: pt.y,
+          x: pt.x,
+          y: pt.y,
+          clustered: false,
+          color: '#6366f1',
+          laboratory: lab,
+        });
+      }
+
+      for (const doc of feed.medicalProviders ?? []) {
+        if (!isValidCoordinate(doc.latitude, doc.longitude)) continue;
+        const pt = projectCoordinate(doc.latitude, doc.longitude, nextProj);
+        markers.push({
+          key: `provider:${doc.id}`,
+          kind: 'provider',
+          id: doc.id,
+          label: doc.name,
+          sublabel: doc.specialty ?? doc.providerType,
+          latitude: doc.latitude,
+          longitude: doc.longitude,
+          baseX: pt.x,
+          baseY: pt.y,
+          x: pt.x,
+          y: pt.y,
+          clustered: false,
+          color: '#0d9488',
+          provider: doc,
+        });
+      }
     }
 
     const plotted = applyDeterministicOverlapOffsets(markers);
     this.plottedMarkersSig.set(plotted);
+
+    const routeLines: PlottedRouteLine[] = [];
+    const toPointsAttr = (coords: number[][]): string =>
+      coords
+        .filter((c) => Array.isArray(c) && c.length >= 2)
+        .map((c) => {
+          const p = projectCoordinate(c[0], c[1], nextProj);
+          return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+        })
+        .join(' ');
+
+    (feed?.routes ?? []).forEach((r: MapActiveRoute, idx: number) => {
+      const pts = toPointsAttr(r.coordinates);
+      if (pts) {
+        routeLines.push({
+          key: `feed-route:${r.incidentId}:${idx}`,
+          label: r.label,
+          pointsAttr: pts,
+          distanceKm: (r.distanceMeters / 1000).toFixed(1),
+          etaMin: Math.max(1, Math.round(r.estimatedDurationSeconds / 60)),
+          color: '#38bdf8',
+        });
+      }
+    });
+    if (this.activeRoute) {
+      const pts = toPointsAttr(this.activeRoute.coordinates);
+      if (pts) {
+        routeLines.push({
+          key: 'active-route',
+          label: this.activeRoute.providerMode,
+          pointsAttr: pts,
+          distanceKm: (this.activeRoute.distanceMeters / 1000).toFixed(1),
+          etaMin: Math.max(1, Math.round(this.activeRoute.estimatedDurationSeconds / 60)),
+          color: '#fb923c',
+        });
+      }
+    }
+    this.plottedRoutesSig.set(routeLines);
 
     const selKey = this.selectedMarkerKeySig();
     if (selKey && !plotted.some((m) => m.key === selKey)) {

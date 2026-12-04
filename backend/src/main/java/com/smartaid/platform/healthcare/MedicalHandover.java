@@ -52,6 +52,15 @@ public class MedicalHandover {
     @Column(name = "acknowledged_at")
     private Instant acknowledgedAt;
 
+    @Column(name = "acknowledged_by")
+    private UUID acknowledgedBy;
+
+    @Column(name = "assigned_doctor_id")
+    private UUID assignedDoctorId;
+
+    @Column(name = "handover_notes", length = 1000)
+    private String handoverNotes;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -91,5 +100,11 @@ public class MedicalHandover {
     public String getHandoverStatus() { return handoverStatus; }
     public Instant getTransferredAt() { return transferredAt; }
     public Instant getAcknowledgedAt() { return acknowledgedAt; }
+    public UUID getAcknowledgedBy() { return acknowledgedBy; }
+    public void setAcknowledgedBy(UUID acknowledgedBy) { this.acknowledgedBy = acknowledgedBy; }
+    public UUID getAssignedDoctorId() { return assignedDoctorId; }
+    public void setAssignedDoctorId(UUID assignedDoctorId) { this.assignedDoctorId = assignedDoctorId; }
+    public String getHandoverNotes() { return handoverNotes; }
+    public void setHandoverNotes(String handoverNotes) { this.handoverNotes = handoverNotes; }
     public Instant getCreatedAt() { return createdAt; }
 }

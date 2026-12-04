@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 public final class IncidentDtos {
     private IncidentDtos() { }
@@ -17,8 +18,28 @@ public final class IncidentDtos {
     public record CreateIncidentRequest(@NotBlank String emergencyType, @Valid @NotNull Location location,
                                         @Size(max = 1000) String notes, @Valid TriageInput triage) { }
     public record ChangeStatusRequest(@NotNull IncidentStatus status, @Size(max = 500) String reason) { }
-    public record IncidentResponse(String id, String emergencyType, String source, String status, String priority,
-                                   Location location, String notes, Instant createdAt) { }
+    public record IncidentResponse(
+            String id,
+            String emergencyType,
+            String source,
+            String status,
+            String priority,
+            Location location,
+            String notes,
+            Instant createdAt,
+            String triageTag,
+            UUID assignedHospitalId,
+            UUID assignedAmbulanceId,
+            UUID assignedDoctorId,
+            Integer etaToSceneMinutes,
+            Integer etaToHospitalMinutes
+    ) {
+        public IncidentResponse(String id, String emergencyType, String source, String status, String priority,
+                                Location location, String notes, Instant createdAt) {
+            this(id, emergencyType, source, status, priority, location, notes, createdAt,
+                    null, null, null, null, null, null);
+        }
+    }
     public record TimelineEvent(String status, String reason, Instant occurredAt) { }
     public record IncidentResponderSummary(
             String volunteerId,

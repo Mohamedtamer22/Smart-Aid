@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -39,12 +41,17 @@ public class GlobalExceptionHandler {
                 request.getRequestURI(), MDC.get("traceId")));
     }
     @ExceptionHandler({ MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class,
-            IllegalArgumentException.class, HttpMessageNotReadableException.class })
+            MissingServletRequestPartException.class, IllegalArgumentException.class, HttpMessageNotReadableException.class })
     ResponseEntity<ApiError> handleBadRequest(Exception exception, HttpServletRequest request) {
         String message = exception instanceof MethodArgumentTypeMismatchException mismatch
                 ? "Invalid value for parameter '" + mismatch.getName() + "'"
                 : exception.getMessage() != null ? exception.getMessage() : "Invalid request parameter";
         return error(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", message, request);
+    }
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiError> handleMaxUploadSize(MaxUploadSizeExceededException exception, HttpServletRequest request) {
+        return error(HttpStatus.PAYLOAD_TOO_LARGE, "FILE_TOO_LARGE",
+                "Uploaded file exceeds the maximum allowed size of 10 MB", request);
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiError> handleValidation(MethodArgumentNotValidException exception, HttpServletRequest request) {

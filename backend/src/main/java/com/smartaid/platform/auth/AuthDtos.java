@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 public final class AuthDtos {
     private AuthDtos() { }
@@ -16,6 +17,20 @@ public final class AuthDtos {
     public record TokenResponse(String accessToken, String refreshToken, String tokenType, long expiresInSeconds,
                                 UserResponse user) { }
     public record UserResponse(String id, String email, String displayName, List<String> roles) { }
-    public record HospitalPartnerStatusResponse(String organizationName, String registrationNumber, String status,
-                                                Instant submittedAt) { }
+    public record HospitalPartnerStatusResponse(
+            String organizationName,
+            String registrationNumber,
+            String status,
+            Instant submittedAt,
+            UUID hospitalId
+    ) {
+        public HospitalPartnerStatusResponse(
+                String organizationName,
+                String registrationNumber,
+                String status,
+                Instant submittedAt
+        ) {
+            this(organizationName, registrationNumber, status, submittedAt, null);
+        }
+    }
 }

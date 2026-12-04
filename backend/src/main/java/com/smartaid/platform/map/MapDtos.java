@@ -33,6 +33,71 @@ public final class MapDtos {
             List<String> skills
     ) { }
 
+    public record MapPharmacyMarker(
+            String id,
+            String name,
+            String address,
+            double latitude,
+            double longitude,
+            String phone,
+            String openingHours,
+            boolean emergencySuppliesAvailable,
+            Double distanceKm
+    ) { }
+
+    public record MapBloodBankMarker(
+            String id,
+            String name,
+            String address,
+            double latitude,
+            double longitude,
+            String phone,
+            Double distanceKm
+    ) { }
+
+    public record MapLaboratoryMarker(
+            String id,
+            String name,
+            String address,
+            double latitude,
+            double longitude,
+            String phone,
+            Double distanceKm
+    ) { }
+
+    public record MapProviderMarker(
+            String id,
+            String name,
+            String providerType,
+            String specialty,
+            String address,
+            double latitude,
+            double longitude,
+            String phone,
+            boolean telemedicineEnabled,
+            boolean onDuty,
+            Double distanceKm
+    ) { }
+
+    public record MapActiveRoute(
+            String incidentId,
+            String routeType,
+            String label,
+            List<List<Double>> coordinates,
+            double distanceMeters,
+            int estimatedDurationSeconds,
+            String providerMode
+    ) { }
+
+    public record MapRouteResponse(
+            List<List<Double>> coordinates,
+            double distanceMeters,
+            int estimatedDurationSeconds,
+            String providerMode,
+            String attribution,
+            String disclaimer
+    ) { }
+
     public record MapFeedResponse(
             String prototypeDisclaimer,
             Instant generatedAt,
@@ -41,6 +106,25 @@ public final class MapDtos {
             List<MapResponderMarker> responders,
             List<HospitalDtos.HospitalResponse> hospitals,
             List<ResourceDtos.AedResponse> aeds,
-            List<ResourceDtos.AmbulanceResponse> ambulances
-    ) { }
+            List<ResourceDtos.AmbulanceResponse> ambulances,
+            List<MapPharmacyMarker> pharmacies,
+            List<MapBloodBankMarker> bloodBanks,
+            List<MapLaboratoryMarker> laboratories,
+            List<MapProviderMarker> medicalProviders,
+            List<MapActiveRoute> routes
+    ) {
+        public MapFeedResponse(
+                String prototypeDisclaimer,
+                Instant generatedAt,
+                String roleScope,
+                List<MapIncidentMarker> incidents,
+                List<MapResponderMarker> responders,
+                List<HospitalDtos.HospitalResponse> hospitals,
+                List<ResourceDtos.AedResponse> aeds,
+                List<ResourceDtos.AmbulanceResponse> ambulances
+        ) {
+            this(prototypeDisclaimer, generatedAt, roleScope, incidents, responders, hospitals, aeds, ambulances,
+                    List.of(), List.of(), List.of(), List.of(), List.of());
+        }
+    }
 }

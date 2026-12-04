@@ -2,6 +2,7 @@ package com.smartaid.platform.ems;
 
 import com.smartaid.platform.incident.IncidentDtos;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -12,8 +13,25 @@ import java.util.UUID;
 public final class EmsDtos {
     private EmsDtos() { }
 
-    public record IncidentSummary(String id, String emergencyType, String status, String priority,
-                                  IncidentDtos.Location location, Instant createdAt) { }
+    public record IncidentSummary(
+            String id,
+            String emergencyType,
+            String status,
+            String priority,
+            IncidentDtos.Location location,
+            Instant createdAt,
+            String triageTag,
+            UUID assignedHospitalId,
+            UUID assignedAmbulanceId,
+            UUID assignedDoctorId,
+            Integer etaToSceneMinutes,
+            Integer etaToHospitalMinutes
+    ) {
+        public IncidentSummary(String id, String emergencyType, String status, String priority,
+                               IncidentDtos.Location location, Instant createdAt) {
+            this(id, emergencyType, status, priority, location, createdAt, null, null, null, null, null, null);
+        }
+    }
 
     public record TimelineEvent(String fromStatus, String toStatus, String reason, Instant createdAt) { }
 
@@ -25,6 +43,22 @@ public final class EmsDtos {
 
     public record AssignRespondersRequest(
             @Valid @NotEmpty @Size(min = 1, max = 3) List<@NotNull @Valid ResponderAssignmentItem> responders
+    ) { }
+
+    public record AssignAmbulanceRequest(
+            @NotNull UUID ambulanceId,
+            @Min(1) Integer etaMinutes
+    ) { }
+
+    public record SelectHospitalRequest(
+            @NotNull UUID hospitalId,
+            @Min(1) Integer etaMinutes,
+            @Size(max = 500) String reason
+    ) { }
+
+    public record AssignDoctorRequest(
+            @NotNull UUID doctorUserId,
+            @Size(max = 500) String notes
     ) { }
 
     public record IncidentDetail(

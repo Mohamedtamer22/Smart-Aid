@@ -21,11 +21,35 @@ enum SosFailureKind { permission, location, network }
 
 class SosController extends AsyncNotifier<EmergencyIncident?> {
   String? _pendingIdempotencyKey;
+  String? _lastPayloadSignature;
+
+  String? get debugPendingIdempotencyKey => _pendingIdempotencyKey;
 
   @override
   FutureOr<EmergencyIncident?> build() => null;
 
-  Future<void> send({EmergencyTriage? triage}) async {
+  Future<void> send({
+    EmergencyTriage? triage,
+    String emergencyType = 'MEDICAL',
+    String? notes,
+  }) async {
+    final normalizedType = emergencyType.trim().isEmpty
+        ? 'MEDICAL'
+        : emergencyType.trim().toUpperCase();
+    final normalizedNotes = notes?.trim() ?? '';
+    final payloadSig = jsonEncode({
+      'emergencyType': normalizedType,
+      'notes': normalizedNotes,
+      'triage': triage?.toJson() ?? const <String, bool?>{},
+    });
+
+    if (_pendingIdempotencyKey != null &&
+        _lastPayloadSignature != null &&
+        _lastPayloadSignature != payloadSig) {
+      _pendingIdempotencyKey = _newIdempotencyKey();
+    }
+    _lastPayloadSignature = payloadSig;
+
     state = const AsyncLoading();
     try {
       final locationService = ref.read(locationServiceProvider);
@@ -41,8 +65,8 @@ class SosController extends AsyncNotifier<EmergencyIncident?> {
         throw const SosFailure(SosFailureKind.location);
       }
 
-      // Keep the key for an uncertain network retry. The server returns the
-      // first confirmed incident for the same key instead of dispatching twice.
+      // Keep the key for an uncertain network retry with identical payload.
+      // Payload changes regenerate the key to prevent 409 IDEMPOTENCY_KEY_REUSED.
       final idempotencyKey = _pendingIdempotencyKey ??= _newIdempotencyKey();
       final incident = await ref
           .read(emergencyRepositoryProvider)
@@ -50,9 +74,12 @@ class SosController extends AsyncNotifier<EmergencyIncident?> {
             position.latitude,
             position.longitude,
             triage: triage,
+            emergencyType: normalizedType,
+            notes: normalizedNotes.isEmpty ? null : normalizedNotes,
             idempotencyKey: idempotencyKey,
           );
       _pendingIdempotencyKey = null;
+      _lastPayloadSignature = null;
       state = AsyncData(incident);
     } on SosFailure catch (failure, stack) {
       state = AsyncError(failure, stack);
@@ -65,7 +92,11 @@ class SosController extends AsyncNotifier<EmergencyIncident?> {
     }
   }
 
-  void reset() => state = const AsyncData(null);
+  void reset() {
+    _pendingIdempotencyKey = null;
+    _lastPayloadSignature = null;
+    state = const AsyncData(null);
+  }
 
   String _newIdempotencyKey() {
     final bytes = List<int>.generate(24, (_) => Random.secure().nextInt(256));

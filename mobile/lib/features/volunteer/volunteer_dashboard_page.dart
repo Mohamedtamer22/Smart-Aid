@@ -8,6 +8,7 @@ import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/language_toggle_button.dart';
+import '../../shared/widgets/notification_bell_button.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
 import '../map/live_map_page.dart';
@@ -147,6 +148,7 @@ class _VolunteerDashboardPageState
         title: Text(l.text('volunteerDashboard')),
         actions: [
           const LanguageToggleButton(isCompact: true),
+          const NotificationBellButton(),
           IconButton(
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),

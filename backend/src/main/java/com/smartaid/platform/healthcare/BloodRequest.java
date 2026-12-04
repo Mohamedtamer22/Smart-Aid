@@ -37,6 +37,18 @@ public class BloodRequest {
     @Column(nullable = false, length = 32)
     private String status = "PENDING";
 
+    @Column(name = "inventory_deducted", nullable = false)
+    private boolean inventoryDeducted = false;
+
+    @Column(name = "reviewed_by")
+    private UUID reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -60,12 +72,21 @@ public class BloodRequest {
     public UUID getId() { return id; }
     public UUID getRequesterId() { return requesterId; }
     public UUID getBloodBankId() { return bloodBankId; }
+    public void setBloodBankId(UUID bloodBankId) { this.bloodBankId = bloodBankId; this.updatedAt = Instant.now(); }
     public UUID getIncidentId() { return incidentId; }
     public String getBloodGroup() { return bloodGroup; }
     public int getUnitsRequested() { return unitsRequested; }
     public String getUrgency() { return urgency; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; this.updatedAt = Instant.now(); }
+    public boolean isInventoryDeducted() { return inventoryDeducted; }
+    public void setInventoryDeducted(boolean inventoryDeducted) { this.inventoryDeducted = inventoryDeducted; }
+    public UUID getReviewedBy() { return reviewedBy; }
+    public void setReviewedBy(UUID reviewedBy) { this.reviewedBy = reviewedBy; }
+    public Instant getReviewedAt() { return reviewedAt; }
+    public void setReviewedAt(Instant reviewedAt) { this.reviewedAt = reviewedAt; }
+    public String getRejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

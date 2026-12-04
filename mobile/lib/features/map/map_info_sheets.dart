@@ -228,7 +228,11 @@ void showResponderInfoSheet(
   );
 }
 
-void showHospitalInfoSheet(BuildContext context, HospitalResource hospital) {
+void showHospitalInfoSheet(
+  BuildContext context,
+  HospitalResource hospital, {
+  VoidCallback? onRouteHere,
+}) {
   final l = AppLocalizations.of(context);
   final cong = hospital.estimatedCongestion;
   final congColor = cong == null
@@ -384,6 +388,17 @@ void showHospitalInfoSheet(BuildContext context, HospitalResource hospital) {
                   '${hospital.latitude.toStringAsFixed(4)}, ${hospital.longitude.toStringAsFixed(4)}',
             ),
             const SizedBox(height: 14),
+            if (onRouteHere != null) ...[
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  onRouteHere();
+                },
+                icon: const Icon(Icons.alt_route_rounded),
+                label: Text(l.text('routeHere')),
+              ),
+              const SizedBox(height: 8),
+            ],
             FilledButton(
               onPressed: () => Navigator.pop(ctx),
               style: FilledButton.styleFrom(backgroundColor: AppTheme.navy),
@@ -562,6 +577,190 @@ class _InfoRow extends StatelessWidget {
           ),
         ),
       ],
+    ),
+  );
+}
+
+void showPharmacyInfoSheet(
+  BuildContext context,
+  MapPharmacyMarker pharmacy, {
+  VoidCallback? onRouteHere,
+}) {
+  _showHealthcareMarkerSheet(
+    context,
+    icon: Icons.local_pharmacy_rounded,
+    accent: const Color(0xFF059669),
+    title: pharmacy.name,
+    subtitle: pharmacy.address,
+    badge: pharmacy.emergencySuppliesAvailable ? '24/7 KIT' : null,
+    lat: pharmacy.latitude,
+    lon: pharmacy.longitude,
+    extraRows: [
+      if (pharmacy.openingHours != null)
+        _InfoRow(label: 'Hours', value: pharmacy.openingHours!),
+      if (pharmacy.phone != null && pharmacy.phone!.isNotEmpty)
+        _InfoRow(label: 'Phone', value: pharmacy.phone!),
+    ],
+    onRouteHere: onRouteHere,
+  );
+}
+
+void showBloodBankInfoSheet(
+  BuildContext context,
+  MapBloodBankMarker bank, {
+  VoidCallback? onRouteHere,
+}) {
+  _showHealthcareMarkerSheet(
+    context,
+    icon: Icons.bloodtype_rounded,
+    accent: const Color(0xFFB91C1C),
+    title: bank.name,
+    subtitle: bank.address,
+    lat: bank.latitude,
+    lon: bank.longitude,
+    extraRows: [
+      if (bank.phone != null && bank.phone!.isNotEmpty)
+        _InfoRow(label: 'Phone', value: bank.phone!),
+    ],
+    onRouteHere: onRouteHere,
+  );
+}
+
+void showLaboratoryInfoSheet(
+  BuildContext context,
+  MapLaboratoryMarker lab, {
+  VoidCallback? onRouteHere,
+}) {
+  _showHealthcareMarkerSheet(
+    context,
+    icon: Icons.science_rounded,
+    accent: const Color(0xFF6D28D9),
+    title: lab.name,
+    subtitle: lab.address,
+    lat: lab.latitude,
+    lon: lab.longitude,
+    extraRows: [
+      if (lab.phone != null && lab.phone!.isNotEmpty)
+        _InfoRow(label: 'Phone', value: lab.phone!),
+    ],
+    onRouteHere: onRouteHere,
+  );
+}
+
+void showProviderInfoSheet(
+  BuildContext context,
+  MapProviderMarker provider, {
+  VoidCallback? onRouteHere,
+}) {
+  _showHealthcareMarkerSheet(
+    context,
+    icon: Icons.medical_services_rounded,
+    accent: const Color(0xFF0F766E),
+    title: provider.name,
+    subtitle:
+        '${provider.providerType}${provider.specialty != null ? ' • ${provider.specialty}' : ''}',
+    badge: provider.onDuty ? 'ON DUTY' : null,
+    lat: provider.latitude,
+    lon: provider.longitude,
+    extraRows: [
+      if (provider.address.isNotEmpty)
+        _InfoRow(label: 'Address', value: provider.address),
+      if (provider.phone != null && provider.phone!.isNotEmpty)
+        _InfoRow(label: 'Phone', value: provider.phone!),
+    ],
+    onRouteHere: onRouteHere,
+  );
+}
+
+void _showHealthcareMarkerSheet(
+  BuildContext context, {
+  required IconData icon,
+  required Color accent,
+  required String title,
+  required String subtitle,
+  String? badge,
+  required double lat,
+  required double lon,
+  List<Widget> extraRows = const [],
+  VoidCallback? onRouteHere,
+}) {
+  final l = AppLocalizations.of(context);
+  showModalBottomSheet<void>(
+    context: context,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    ),
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: accent, size: 26),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (badge != null) StatusPill(label: badge, color: accent),
+              ],
+            ),
+            const SizedBox(height: 14),
+            ...extraRows,
+            _InfoRow(
+              label: l.text('location'),
+              value: '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
+            ),
+            const SizedBox(height: 14),
+            if (onRouteHere != null) ...[
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  onRouteHere();
+                },
+                icon: const Icon(Icons.alt_route_rounded),
+                label: Text(l.text('routeHere')),
+              ),
+              const SizedBox(height: 8),
+            ],
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: FilledButton.styleFrom(backgroundColor: AppTheme.navy),
+              child: Text(l.isArabic ? 'إغلاق' : 'Close'),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }

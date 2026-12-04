@@ -7,6 +7,7 @@ import '../../core/location/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/language_toggle_button.dart';
+import '../../shared/widgets/notification_bell_button.dart';
 import '../../shared/widgets/pulsing_sos_button.dart';
 import '../auth/auth_repository.dart';
 import '../emergency/active_emergency_page.dart';
@@ -18,7 +19,6 @@ import '../incidents/incidents_controller.dart';
 import '../incidents/incidents_page.dart';
 import '../map/live_map_page.dart';
 import '../notifications/notifications_controller.dart';
-import '../notifications/notifications_page.dart';
 import '../offline/offline_emergency_page.dart';
 import '../profile/medical_profile_page.dart';
 import '../profile/user_profile_page.dart';
@@ -104,15 +104,7 @@ class _HomePageState extends ConsumerState<HomePage> {
             icon: const Icon(Icons.map_outlined),
             tooltip: l.text('liveMap'),
           ),
-          IconButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const NotificationsPage(),
-              ),
-            ),
-            icon: const Icon(Icons.notifications_none_rounded),
-            tooltip: l.text('notifications'),
-          ),
+          const NotificationBellButton(),
         ],
       ),
       body: IndexedStack(

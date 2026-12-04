@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
 import '../../core/localization/app_localizations.dart';
 import '../../core/location/location_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -44,6 +45,9 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
   double? _centerLat;
   double? _centerLon;
   double _zoom = 13.5;
+  MapRouteResult? _activeRoute;
+  String? _activeRouteTarget;
+  bool _showLegend = false;
 
   @override
   void initState() {
@@ -132,11 +136,43 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
     }
   }
 
+  Future<void> _routeTo(
+    double destLat,
+    double destLon,
+    String targetLabel,
+    MapFeed? feed,
+    LocationResult? loc,
+  ) async {
+    final l = AppLocalizations.of(context);
+    final origin = _resolveMapCenter(feed, loc);
+    try {
+      final result = await ref
+          .read(mapRepositoryProvider)
+          .fetchRoute(
+            fromLat: origin.$1,
+            fromLon: origin.$2,
+            toLat: destLat,
+            toLon: destLon,
+          );
+      if (!mounted) return;
+      setState(() {
+        _activeRoute = result;
+        _activeRouteTarget = targetLabel;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l.text('networkError'))));
+    }
+  }
+
   List<SmartAidMapMarker> _buildMarkers(
     BuildContext context,
     MapFeed feed,
     AppLocalizations l,
     bool isEmsAdmin,
+    LocationResult? loc,
   ) {
     final list = <SmartAidMapMarker>[];
 
@@ -193,7 +229,12 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
           kind: SmartAidMarkerKind.hospital,
           isHospital: true,
           badgeText: hosp.sandboxData ? 'DEMO' : l.text('verified'),
-          onTap: () => showHospitalInfoSheet(context, hosp),
+          onTap: () => showHospitalInfoSheet(
+            context,
+            hosp,
+            onRouteHere: () =>
+                _routeTo(hosp.latitude, hosp.longitude, hosp.name, feed, loc),
+          ),
         ),
       );
     }
@@ -229,7 +270,119 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
       );
     }
 
+    for (final ph in feed.pharmacies) {
+      list.add(
+        SmartAidMapMarker(
+          id: 'pharm_${ph.id}',
+          latitude: ph.latitude,
+          longitude: ph.longitude,
+          title: ph.name,
+          subtitle: ph.address,
+          kind: SmartAidMarkerKind.pharmacy,
+          badgeText: ph.emergencySuppliesAvailable ? 'KIT' : null,
+          onTap: () => showPharmacyInfoSheet(
+            context,
+            ph,
+            onRouteHere: () =>
+                _routeTo(ph.latitude, ph.longitude, ph.name, feed, loc),
+          ),
+        ),
+      );
+    }
+
+    for (final bb in feed.bloodBanks) {
+      list.add(
+        SmartAidMapMarker(
+          id: 'bb_${bb.id}',
+          latitude: bb.latitude,
+          longitude: bb.longitude,
+          title: bb.name,
+          subtitle: bb.address,
+          kind: SmartAidMarkerKind.bloodBank,
+          onTap: () => showBloodBankInfoSheet(
+            context,
+            bb,
+            onRouteHere: () =>
+                _routeTo(bb.latitude, bb.longitude, bb.name, feed, loc),
+          ),
+        ),
+      );
+    }
+
+    for (final lab in feed.laboratories) {
+      list.add(
+        SmartAidMapMarker(
+          id: 'lab_${lab.id}',
+          latitude: lab.latitude,
+          longitude: lab.longitude,
+          title: lab.name,
+          subtitle: lab.address,
+          kind: SmartAidMarkerKind.laboratory,
+          onTap: () => showLaboratoryInfoSheet(
+            context,
+            lab,
+            onRouteHere: () =>
+                _routeTo(lab.latitude, lab.longitude, lab.name, feed, loc),
+          ),
+        ),
+      );
+    }
+
+    for (final prov in feed.medicalProviders) {
+      list.add(
+        SmartAidMapMarker(
+          id: 'prov_${prov.id}',
+          latitude: prov.latitude,
+          longitude: prov.longitude,
+          title: prov.name,
+          subtitle: prov.specialty ?? prov.providerType,
+          kind: SmartAidMarkerKind.medicalProvider,
+          onTap: () => showProviderInfoSheet(
+            context,
+            prov,
+            onRouteHere: () =>
+                _routeTo(prov.latitude, prov.longitude, prov.name, feed, loc),
+          ),
+        ),
+      );
+    }
+
     return list;
+  }
+
+  Set<gmap.Polyline> _buildPolylines(MapFeed feed, MapFilterState filter) {
+    final set = <gmap.Polyline>{};
+    if (filter.includeRoutes) {
+      for (var i = 0; i < feed.routes.length; i++) {
+        final route = feed.routes[i];
+        if (route.coordinates.length < 2) continue;
+        set.add(
+          gmap.Polyline(
+            polylineId: gmap.PolylineId('feed_route_${route.incidentId}_$i'),
+            color: route.routeType == 'AMBULANCE_TO_INCIDENT'
+                ? const Color(0xFF7C3AED)
+                : AppTheme.blue,
+            width: 4,
+            points: route.coordinates
+                .map((c) => gmap.LatLng(c.latitude, c.longitude))
+                .toList(),
+          ),
+        );
+      }
+    }
+    if (_activeRoute != null && _activeRoute!.coordinates.length >= 2) {
+      set.add(
+        gmap.Polyline(
+          polylineId: const gmap.PolylineId('selected_route'),
+          color: AppTheme.emergencyRed,
+          width: 5,
+          points: _activeRoute!.coordinates
+              .map((c) => gmap.LatLng(c.latitude, c.longitude))
+              .toList(),
+        ),
+      );
+    }
+    return set;
   }
 
   (double, double) _resolveMapCenter(MapFeed? feed, LocationResult? loc) {
@@ -295,6 +448,11 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
       appBar: AppBar(
         title: Text(widget.initialFocusLabel ?? l.text('liveMap')),
         actions: [
+          IconButton(
+            onPressed: () => setState(() => _showLegend = !_showLegend),
+            icon: Icon(_showLegend ? Icons.layers_clear : Icons.layers_outlined),
+            tooltip: l.text('mapLegend'),
+          ),
           IconButton(
             onPressed: openFilterSheet,
             icon: const Icon(Icons.tune_rounded),
@@ -423,6 +581,74 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                   ),
                 ],
                 const SizedBox(width: 8),
+                _LayerChip(
+                  label: l.text('showPharmacies'),
+                  icon: Icons.local_pharmacy_rounded,
+                  selected: filter.includePharmacies,
+                  color: const Color(0xFF059669),
+                  onTap: () => ref
+                      .read(liveMapControllerProvider.notifier)
+                      .applyFilter(
+                        filter.copyWith(
+                          includePharmacies: !filter.includePharmacies,
+                        ),
+                      ),
+                ),
+                const SizedBox(width: 8),
+                _LayerChip(
+                  label: l.text('showBloodBanks'),
+                  icon: Icons.bloodtype_rounded,
+                  selected: filter.includeBloodBanks,
+                  color: const Color(0xFFB91C1C),
+                  onTap: () => ref
+                      .read(liveMapControllerProvider.notifier)
+                      .applyFilter(
+                        filter.copyWith(
+                          includeBloodBanks: !filter.includeBloodBanks,
+                        ),
+                      ),
+                ),
+                const SizedBox(width: 8),
+                _LayerChip(
+                  label: l.text('showLaboratories'),
+                  icon: Icons.science_rounded,
+                  selected: filter.includeLaboratories,
+                  color: const Color(0xFF6D28D9),
+                  onTap: () => ref
+                      .read(liveMapControllerProvider.notifier)
+                      .applyFilter(
+                        filter.copyWith(
+                          includeLaboratories: !filter.includeLaboratories,
+                        ),
+                      ),
+                ),
+                const SizedBox(width: 8),
+                _LayerChip(
+                  label: l.text('showProviders'),
+                  icon: Icons.medical_services_rounded,
+                  selected: filter.includeProviders,
+                  color: const Color(0xFF0F766E),
+                  onTap: () => ref
+                      .read(liveMapControllerProvider.notifier)
+                      .applyFilter(
+                        filter.copyWith(
+                          includeProviders: !filter.includeProviders,
+                        ),
+                      ),
+                ),
+                const SizedBox(width: 8),
+                _LayerChip(
+                  label: l.text('showRoutes'),
+                  icon: Icons.alt_route_rounded,
+                  selected: filter.includeRoutes,
+                  color: AppTheme.navy,
+                  onTap: () => ref
+                      .read(liveMapControllerProvider.notifier)
+                      .applyFilter(
+                        filter.copyWith(includeRoutes: !filter.includeRoutes),
+                      ),
+                ),
+                const SizedBox(width: 8),
                 ActionChip(
                   avatar: const Icon(Icons.filter_list_rounded, size: 16),
                   label: Text(
@@ -436,6 +662,162 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
               ],
             ),
           ),
+          if (locAsync.value != null &&
+              (locAsync.value!.isPermissionDenied ||
+                  locAsync.value!.isServiceDisabled))
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppTheme.softWarning,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppTheme.warning.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.location_off_rounded,
+                    size: 16,
+                    color: AppTheme.warning,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      locAsync.value!.isServiceDisabled
+                          ? l.text('gpsDisabled')
+                          : l.text('permissionDenied'),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.warning,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _recenterOnUser,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(l.text('retry')),
+                  ),
+                ],
+              ),
+            ),
+          if (_activeRoute != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.blue.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.alt_route_rounded,
+                    color: AppTheme.emergencyRed,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_activeRouteTarget ?? l.text('routeDetails')} • ${(_activeRoute!.distanceMeters / 1000).toStringAsFixed(1)} ${l.text('kilometers')} • ${_activeRoute!.estimatedMinutes} ${l.text('minutes')}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.navy,
+                          ),
+                        ),
+                        Text(
+                          _activeRoute!.providerMode == 'OSRM_PUBLIC'
+                              ? l.text('routeProviderOsrm')
+                              : l.text('routeProviderFallback'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: l.text('clearRoute'),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () => setState(() {
+                      _activeRoute = null;
+                      _activeRouteTarget = null;
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          if (_showLegend)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.border),
+              ),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  _LegendEntry(
+                    color: AppTheme.emergencyRed,
+                    icon: Icons.location_on,
+                    label: l.text('showIncidents'),
+                  ),
+                  _LegendEntry(
+                    color: AppTheme.blue,
+                    icon: Icons.directions_car_rounded,
+                    label: l.text('showResponders'),
+                  ),
+                  _LegendEntry(
+                    color: AppTheme.success,
+                    icon: Icons.local_hospital_rounded,
+                    label: l.text('showHospitals'),
+                  ),
+                  _LegendEntry(
+                    color: const Color(0xFFD97706),
+                    icon: Icons.bolt_rounded,
+                    label: l.text('showAeds'),
+                  ),
+                  _LegendEntry(
+                    color: const Color(0xFF059669),
+                    icon: Icons.local_pharmacy_rounded,
+                    label: l.text('showPharmacies'),
+                  ),
+                  _LegendEntry(
+                    color: const Color(0xFFB91C1C),
+                    icon: Icons.bloodtype_rounded,
+                    label: l.text('showBloodBanks'),
+                  ),
+                  _LegendEntry(
+                    color: const Color(0xFF6D28D9),
+                    icon: Icons.science_rounded,
+                    label: l.text('showLaboratories'),
+                  ),
+                  _LegendEntry(
+                    color: const Color(0xFF0F766E),
+                    icon: Icons.medical_services_rounded,
+                    label: l.text('showProviders'),
+                  ),
+                ],
+              ),
+            ),
           // Map Viewport
           Expanded(
             child: mapState.feed.when(
@@ -451,7 +833,14 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                 ),
               ),
               data: (feed) {
-                final markers = _buildMarkers(context, feed, l, isEmsAdmin);
+                final markers = _buildMarkers(
+                  context,
+                  feed,
+                  l,
+                  isEmsAdmin,
+                  locAsync.value,
+                );
+                final polylines = _buildPolylines(feed, filter);
                 final (cLat, cLon) = _resolveMapCenter(feed, locAsync.value);
                 return LayoutBuilder(
                   builder: (context, constraints) => Stack(
@@ -464,6 +853,7 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
                           zoom: _zoom,
                           height: constraints.maxHeight - 16,
                           markers: markers,
+                          polylines: polylines,
                           showFilters: false,
                           showPrototypeBanner: false,
                           showUserLocation: locAsync.value?.hasPosition == true,
@@ -516,6 +906,37 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _LegendEntry extends StatelessWidget {
+  const _LegendEntry({
+    required this.color,
+    required this.icon,
+    required this.label,
+  });
+
+  final Color color;
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.navy,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -38,9 +38,8 @@ class ApiClient {
         onRequest: (options, handler) async {
           final token = await _tokens.readAccess();
           if (token != null) options.headers['Authorization'] = 'Bearer $token';
-          options.headers['X-Request-ID'] = DateTime.now()
-              .microsecondsSinceEpoch
-              .toString();
+          options.headers['X-Request-ID'] =
+              '${DateTime.now().microsecondsSinceEpoch}-${_requestCounter++}';
           handler.next(options);
         },
         onError: (error, handler) async {
@@ -51,26 +50,41 @@ class ApiClient {
           }
           final refresh = await _tokens.readRefresh();
           if (refresh == null) return handler.next(error);
+          Map<String, dynamic> data;
           try {
             final response =
                 await Dio(
-                  BaseOptions(baseUrl: AppConfig.apiBaseUrl),
+                  BaseOptions(
+                    baseUrl: AppConfig.apiBaseUrl,
+                    connectTimeout: const Duration(seconds: 10),
+                    receiveTimeout: const Duration(seconds: 10),
+                  ),
                 ).post<Map<String, dynamic>>(
                   '/api/auth/refresh',
                   data: {'refreshToken': refresh},
                 );
-            final data = response.data!;
-            await _tokens.write(
-              access: data['accessToken'] as String,
-              refresh: data['refreshToken'] as String,
-            );
+            data = response.data!;
+          } on DioException catch (refreshError) {
+            // Only a server answer that rejects the refresh token ends the session.
+            // Timeouts and connection errors keep the tokens so a weak signal
+            // does not log the user out.
+            final status = refreshError.response?.statusCode;
+            if (status == 400 || status == 401 || status == 403) {
+              await _tokens.clear();
+            }
+            return handler.next(error);
+          }
+          await _tokens.write(
+            access: data['accessToken'] as String,
+            refresh: data['refreshToken'] as String,
+          );
+          try {
             final retry = await _dio.fetch<dynamic>(
               error.requestOptions..extra['retried'] = true,
             );
             handler.resolve(retry);
-          } on DioException {
-            await _tokens.clear();
-            handler.next(error);
+          } on DioException catch (retryError) {
+            handler.next(retryError);
           }
         },
       ),
@@ -78,6 +92,7 @@ class ApiClient {
   }
   final TokenStore _tokens;
   final Dio _dio;
+  static int _requestCounter = 0;
   Future<Response<T>> get<T>(String path) => _dio.get<T>(path);
   Future<Response<T>> post<T>(String path, {Object? data, Options? options}) =>
       _dio.post<T>(path, data: data, options: options);

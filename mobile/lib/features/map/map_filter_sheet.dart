@@ -30,6 +30,11 @@ class _MapFilterSheetState extends State<MapFilterSheet> {
   late bool _includeHospitals;
   late bool _includeAeds;
   late bool _includeAmbulances;
+  late bool _includePharmacies;
+  late bool _includeBloodBanks;
+  late bool _includeLaboratories;
+  late bool _includeProviders;
+  late bool _includeRoutes;
   double? _radiusKm;
 
   static const _priorityOptions = ['CRITICAL', 'HIGH', 'STANDARD', 'LOW'];
@@ -64,6 +69,11 @@ class _MapFilterSheetState extends State<MapFilterSheet> {
     _includeAeds = widget.initialFilter.includeAeds;
     _includeAmbulances =
         widget.canViewAmbulances && widget.initialFilter.includeAmbulances;
+    _includePharmacies = widget.initialFilter.includePharmacies;
+    _includeBloodBanks = widget.initialFilter.includeBloodBanks;
+    _includeLaboratories = widget.initialFilter.includeLaboratories;
+    _includeProviders = widget.initialFilter.includeProviders;
+    _includeRoutes = widget.initialFilter.includeRoutes;
     _radiusKm = widget.initialFilter.radiusKm;
   }
 
@@ -77,6 +87,11 @@ class _MapFilterSheetState extends State<MapFilterSheet> {
       _includeHospitals = true;
       _includeAeds = true;
       _includeAmbulances = widget.canViewAmbulances;
+      _includePharmacies = true;
+      _includeBloodBanks = true;
+      _includeLaboratories = true;
+      _includeProviders = true;
+      _includeRoutes = true;
       _radiusKm = null;
     });
   }
@@ -171,6 +186,41 @@ class _MapFilterSheetState extends State<MapFilterSheet> {
                       activeThumbColor: const Color(0xFF7C3AED),
                       onChanged: (v) => setState(() => _includeAmbulances = v),
                     ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.text('showPharmacies')),
+                    value: _includePharmacies,
+                    activeThumbColor: const Color(0xFF059669),
+                    onChanged: (v) => setState(() => _includePharmacies = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.text('showBloodBanks')),
+                    value: _includeBloodBanks,
+                    activeThumbColor: const Color(0xFFB91C1C),
+                    onChanged: (v) => setState(() => _includeBloodBanks = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.text('showLaboratories')),
+                    value: _includeLaboratories,
+                    activeThumbColor: const Color(0xFF6D28D9),
+                    onChanged: (v) => setState(() => _includeLaboratories = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.text('showProviders')),
+                    value: _includeProviders,
+                    activeThumbColor: const Color(0xFF0F766E),
+                    onChanged: (v) => setState(() => _includeProviders = v),
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.text('showRoutes')),
+                    value: _includeRoutes,
+                    activeThumbColor: AppTheme.blue,
+                    onChanged: (v) => setState(() => _includeRoutes = v),
+                  ),
                   const Divider(height: 24),
                   Text(
                     l.text('priority'),
@@ -300,6 +350,11 @@ class _MapFilterSheetState extends State<MapFilterSheet> {
                         includeHospitals: _includeHospitals,
                         includeAeds: _includeAeds,
                         includeAmbulances: _includeAmbulances,
+                        includePharmacies: _includePharmacies,
+                        includeBloodBanks: _includeBloodBanks,
+                        includeLaboratories: _includeLaboratories,
+                        includeProviders: _includeProviders,
+                        includeRoutes: _includeRoutes,
                         radiusKm: _radiusKm,
                       ),
                     );

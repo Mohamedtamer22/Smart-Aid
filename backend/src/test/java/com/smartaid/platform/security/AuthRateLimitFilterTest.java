@@ -29,9 +29,33 @@ class AuthRateLimitFilterTest {
         assertEquals(200, invoke(filter, "second.person@smartaid.local"));
     }
 
+    @Test
+    void spoofedForwardedForHeaderDoesNotCreateAFreshBucket() throws Exception {
+        AuthRateLimitFilter filter = filter();
+        for (int attempt = 0; attempt < 10; attempt++) {
+            assertEquals(200, invoke(filter, "victim@smartaid.local", "127.0.0.1", "10.9.8." + attempt));
+        }
+        assertEquals(429, invoke(filter, "victim@smartaid.local", "127.0.0.1", "10.9.8.200"));
+    }
+
+    @Test
+    void oneAddressCannotTryUnlimitedDifferentAccounts() throws Exception {
+        AuthRateLimitFilter filter = filter();
+        int blockedAt = -1;
+        for (int attempt = 0; attempt < 100; attempt++) {
+            if (invoke(filter, "user" + attempt + "@smartaid.local") == 429) { blockedAt = attempt; break; }
+        }
+        assertEquals(60, blockedAt);
+    }
+
     private int invoke(AuthRateLimitFilter filter, String email) throws Exception {
+        return invoke(filter, email, "127.0.0.1", null);
+    }
+
+    private int invoke(AuthRateLimitFilter filter, String email, String remote, String forwardedFor) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/auth/login");
-        request.setRemoteAddr("127.0.0.1");
+        request.setRemoteAddr(remote);
+        if (forwardedFor != null) request.addHeader("X-Forwarded-For", forwardedFor);
         request.setContentType("application/json");
         request.setContent(("{\"email\":\"" + email + "\",\"password\":\"test-password\"}").getBytes());
         MockHttpServletResponse response = new MockHttpServletResponse();

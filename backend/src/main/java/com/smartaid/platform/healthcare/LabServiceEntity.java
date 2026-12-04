@@ -31,6 +31,18 @@ public class LabServiceEntity {
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal price = BigDecimal.ZERO;
 
+    @Column(name = "preparation_instructions", length = 1000)
+    private String preparationInstructions;
+
+    @Column(nullable = false)
+    private boolean available = true;
+
+    @Column(name = "home_collection_supported", nullable = false)
+    private boolean homeCollectionSupported = false;
+
+    @Column(name = "sample_type", length = 64)
+    private String sampleType;
+
     public LabServiceEntity() { }
 
     public LabServiceEntity(UUID laboratoryId, String serviceName, String category, Integer turnaroundHours, BigDecimal price) {
@@ -44,7 +56,19 @@ public class LabServiceEntity {
     public UUID getId() { return id; }
     public UUID getLaboratoryId() { return laboratoryId; }
     public String getServiceName() { return serviceName; }
+    public void setServiceName(String serviceName) { this.serviceName = serviceName; }
     public String getCategory() { return category; }
+    public void setCategory(String category) { this.category = category; }
     public Integer getTurnaroundHours() { return turnaroundHours; }
+    public void setTurnaroundHours(Integer turnaroundHours) { this.turnaroundHours = turnaroundHours; }
     public BigDecimal getPrice() { return price; }
+    public void setPrice(BigDecimal price) { this.price = price; }
+    public String getPreparationInstructions() { return preparationInstructions; }
+    public void setPreparationInstructions(String preparationInstructions) { this.preparationInstructions = preparationInstructions; }
+    public boolean isAvailable() { return available; }
+    public void setAvailable(boolean available) { this.available = available; }
+    public boolean isHomeCollectionSupported() { return homeCollectionSupported; }
+    public void setHomeCollectionSupported(boolean homeCollectionSupported) { this.homeCollectionSupported = homeCollectionSupported; }
+    public String getSampleType() { return sampleType; }
+    public void setSampleType(String sampleType) { this.sampleType = sampleType; }
 }

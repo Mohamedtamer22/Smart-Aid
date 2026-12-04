@@ -22,6 +22,7 @@ public class DisasterController {
     }
 
     @GetMapping("/status")
+    @PreAuthorize("isAuthenticated()")
     public DisasterDtos.DisasterStatus status() {
         return disaster.getStatus();
     }

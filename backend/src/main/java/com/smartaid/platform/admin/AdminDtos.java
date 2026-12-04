@@ -69,4 +69,42 @@ public class AdminDtos {
         String traceId,
         Instant createdAt
     ) {}
+
+    public record PendingOrganizationItem(
+        String orgType,
+        UUID id,
+        String name,
+        String registrationNumber,
+        String address,
+        String phone,
+        UUID ownerUserId,
+        String ownerEmail,
+        String status,
+        boolean verified,
+        Double latitude,
+        Double longitude,
+        Instant createdAt
+    ) {}
+
+    public record VerifyOrganizationRequest(
+        @NotNull Boolean approved,
+        @Size(max = 500) String notes,
+        @DecimalMin("-90.0") @DecimalMax("90.0") Double latitude,
+        @DecimalMin("-180.0") @DecimalMax("180.0") Double longitude
+    ) {
+        public VerifyOrganizationRequest(Boolean approved, String notes) {
+            this(approved, notes, null, null);
+        }
+    }
+
+    public record VerifyOrganizationResponse(
+        String orgType,
+        UUID id,
+        String name,
+        boolean verified,
+        String verificationStatus,
+        UUID linkedHospitalId,
+        String notes,
+        Instant reviewedAt
+    ) {}
 }

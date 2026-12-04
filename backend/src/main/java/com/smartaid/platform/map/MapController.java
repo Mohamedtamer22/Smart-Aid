@@ -32,6 +32,11 @@ public class MapController {
             @RequestParam(defaultValue = "true") boolean includeHospitals,
             @RequestParam(defaultValue = "false") boolean includeAeds,
             @RequestParam(defaultValue = "false") boolean includeAmbulances,
+            @RequestParam(defaultValue = "false") boolean includePharmacies,
+            @RequestParam(defaultValue = "false") boolean includeBloodBanks,
+            @RequestParam(defaultValue = "false") boolean includeLaboratories,
+            @RequestParam(defaultValue = "false") boolean includeProviders,
+            @RequestParam(defaultValue = "false") boolean includeRoutes,
             @RequestParam(required = false) Double lat,
             @RequestParam(required = false) Double lon,
             @RequestParam(required = false) Double radiusKm,
@@ -44,8 +49,21 @@ public class MapController {
         MapService.MapFilterRequest filter = new MapService.MapFilterRequest(
                 priority, status, emergencyType,
                 includeIncidents, includeResponders, includeHospitals, includeAeds, includeAmbulances,
-                lat, lon, radiusKm
+                lat, lon, radiusKm,
+                includePharmacies, includeBloodBanks, includeLaboratories, includeProviders, includeRoutes
         );
         return mapService.getFeed(actorId, authorities, filter);
+    }
+
+    @GetMapping("/route")
+    @PreAuthorize("isAuthenticated()")
+    public MapDtos.MapRouteResponse route(
+            @RequestParam Double fromLat,
+            @RequestParam Double fromLon,
+            @RequestParam Double toLat,
+            @RequestParam Double toLon,
+            @RequestParam(defaultValue = "driving") String profile
+    ) {
+        return mapService.getRoute(fromLat, fromLon, toLat, toLon, profile);
     }
 }

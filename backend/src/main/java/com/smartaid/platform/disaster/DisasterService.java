@@ -2,8 +2,10 @@ package com.smartaid.platform.disaster;
 
 import com.smartaid.platform.audit.AuditService;
 import com.smartaid.platform.exception.ApiException;
+import com.smartaid.platform.incident.EmergencyNotificationService;
 import com.smartaid.platform.incident.Incident;
 import com.smartaid.platform.incident.IncidentRepository;
+import com.smartaid.platform.incident.IncidentService;
 import com.smartaid.platform.incident.IncidentStatus;
 import com.smartaid.platform.notification.NotificationService;
 import com.smartaid.platform.notification.NotificationType;
@@ -17,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +41,8 @@ public class DisasterService {
     private final EmergencyResponseRepository emergencyResponses;
     private final AuditService audit;
     private final NotificationService notifications;
+    private final EmergencyNotificationService emergencyNotifications;
+    private final IncidentService incidentService;
 
     public DisasterService(
             IncidentRepository incidents,
@@ -46,11 +51,26 @@ public class DisasterService {
             AuditService audit,
             NotificationService notifications
     ) {
+        this(incidents, disasterStates, emergencyResponses, audit, notifications, null, null);
+    }
+
+    @Autowired
+    public DisasterService(
+            IncidentRepository incidents,
+            DisasterModeStateRepository disasterStates,
+            EmergencyResponseRepository emergencyResponses,
+            AuditService audit,
+            NotificationService notifications,
+            EmergencyNotificationService emergencyNotifications,
+            IncidentService incidentService
+    ) {
         this.incidents = incidents;
         this.disasterStates = disasterStates;
         this.emergencyResponses = emergencyResponses;
         this.audit = audit;
         this.notifications = notifications;
+        this.emergencyNotifications = emergencyNotifications;
+        this.incidentService = incidentService;
     }
 
     @Transactional(readOnly = true)
@@ -81,12 +101,16 @@ public class DisasterService {
         audit.record(actorId, "DISASTER_MODE_ACTIVATED", "DISASTER", null,
                 Map.of("type", saved.getDisasterType(), "level", saved.getDisasterLevel(), "area", saved.getAffectedArea()));
 
-        notifications.broadcast(
-                NotificationType.SYSTEM,
-                "DISASTER MODE ACTIVATED: " + saved.getDisasterType(),
-                "Disaster response level " + saved.getDisasterLevel() + " initiated for " + saved.getAffectedArea()
-                        + ". Responders follow START triage protocols (prototype simulation)."
-        );
+        if (emergencyNotifications != null) {
+            emergencyNotifications.notifyDisasterActivated(saved, actorId);
+        } else {
+            notifications.broadcast(
+                    NotificationType.SYSTEM,
+                    "DISASTER MODE ACTIVATED: " + saved.getDisasterType(),
+                    "Disaster response level " + saved.getDisasterLevel() + " initiated for " + saved.getAffectedArea()
+                            + ". Responders follow START triage protocols (prototype simulation)."
+            );
+        }
 
         long activeCount = incidents.countByStatusIn(ACTIVE_INCIDENT_STATUSES);
         int mobilizedCount = (int) emergencyResponses.countByResponseStatusIn(ACTIVE_MISSION_STATUSES);
@@ -100,11 +124,15 @@ public class DisasterService {
         DisasterModeState saved = disasterStates.save(state);
 
         audit.record(actorId, "DISASTER_MODE_DEACTIVATED", "DISASTER", null, Map.of());
-        notifications.broadcast(
-                NotificationType.SYSTEM,
-                "Disaster Mode Deactivated",
-                "Operations returned to standard emergency response protocol."
-        );
+        if (emergencyNotifications != null) {
+            emergencyNotifications.notifyDisasterDeactivated(saved, actorId);
+        } else {
+            notifications.broadcast(
+                    NotificationType.SYSTEM,
+                    "Disaster Mode Deactivated",
+                    "Operations returned to standard emergency response protocol."
+            );
+        }
         long activeCount = incidents.countByStatusIn(ACTIVE_INCIDENT_STATUSES);
         return toStatus(saved, (int) activeCount, 0);
     }
@@ -170,6 +198,12 @@ public class DisasterService {
         String cleanNotes = notes != null && !notes.isBlank() ? notes.trim() : null;
         incident.updateTriage(normalizedTag, cleanNotes, actorId);
         incidents.save(incident);
+        if (incidentService != null) {
+            incidentService.broadcastUpdate(incident);
+        }
+        if (emergencyNotifications != null) {
+            emergencyNotifications.notifySosUpdated(incident, actorId, normalizedTag);
+        }
         audit.record(actorId, "TRIAGE_TAG_UPDATED", "INCIDENT", incidentId,
                 Map.of("tag", normalizedTag, "notes", cleanNotes != null ? cleanNotes : ""));
     }

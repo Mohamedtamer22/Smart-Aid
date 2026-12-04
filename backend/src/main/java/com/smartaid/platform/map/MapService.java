@@ -4,12 +4,18 @@ import com.smartaid.platform.auth.UserAccount;
 import com.smartaid.platform.auth.UserAccountRepository;
 import com.smartaid.platform.config.DispatchProperties;
 import com.smartaid.platform.exception.ApiException;
-import com.smartaid.platform.healthcare.MedicalHandover;
+import com.smartaid.platform.healthcare.BloodBank;
+import com.smartaid.platform.healthcare.BloodBankRepository;
+import com.smartaid.platform.healthcare.Laboratory;
+import com.smartaid.platform.healthcare.LaboratoryRepository;
 import com.smartaid.platform.healthcare.MedicalHandoverRepository;
+import com.smartaid.platform.healthcare.MedicalProvider;
+import com.smartaid.platform.healthcare.MedicalProviderRepository;
+import com.smartaid.platform.healthcare.Pharmacy;
+import com.smartaid.platform.healthcare.PharmacyRepository;
 import com.smartaid.platform.incident.Incident;
 import com.smartaid.platform.incident.IncidentRepository;
 import com.smartaid.platform.incident.IncidentStatus;
-import com.smartaid.platform.resource.AedDevice;
 import com.smartaid.platform.resource.AedDeviceRepository;
 import com.smartaid.platform.resource.Ambulance;
 import com.smartaid.platform.resource.AmbulanceRepository;
@@ -34,10 +40,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +57,7 @@ public class MapService {
 
     private static final Set<String> VALID_PRIORITIES = Set.of("LOW", "STANDARD", "HIGH", "CRITICAL");
     private static final Set<String> VALID_EMERGENCY_TYPES = Set.of("MEDICAL", "CARDIAC", "TRAUMA", "ACCIDENT", "OTHER");
+    private static final Set<String> VALID_ROUTE_PROFILES = Set.of("driving", "walking", "cycling");
     private static final List<MissionStatus> ACTIVE_MISSION_STATUSES = List.of(MissionStatus.ACCEPTED, MissionStatus.ARRIVED);
 
     private final IncidentRepository incidents;
@@ -62,6 +71,11 @@ public class MapService {
     private final AmbulanceRepository ambulances;
     private final MedicalHandoverRepository handovers;
     private final DispatchProperties dispatchProperties;
+    private final PharmacyRepository pharmacies;
+    private final BloodBankRepository bloodBanks;
+    private final LaboratoryRepository laboratories;
+    private final MedicalProviderRepository medicalProviders;
+    private final StreetRoutingClient routingClient;
 
     public MapService(
             IncidentRepository incidents,
@@ -76,6 +90,30 @@ public class MapService {
             MedicalHandoverRepository handovers,
             DispatchProperties dispatchProperties
     ) {
+        this(incidents, responses, volunteerProfiles, certifications, volunteerSkills, users,
+                hospitalService, aeds, ambulances, handovers, dispatchProperties,
+                null, null, null, null, null);
+    }
+
+    @Autowired
+    public MapService(
+            IncidentRepository incidents,
+            EmergencyResponseRepository responses,
+            VolunteerProfileRepository volunteerProfiles,
+            VolunteerCertificationRepository certifications,
+            VolunteerSkillRepository volunteerSkills,
+            UserAccountRepository users,
+            HospitalService hospitalService,
+            AedDeviceRepository aeds,
+            AmbulanceRepository ambulances,
+            MedicalHandoverRepository handovers,
+            DispatchProperties dispatchProperties,
+            PharmacyRepository pharmacies,
+            BloodBankRepository bloodBanks,
+            LaboratoryRepository laboratories,
+            MedicalProviderRepository medicalProviders,
+            StreetRoutingClient routingClient
+    ) {
         this.incidents = incidents;
         this.responses = responses;
         this.volunteerProfiles = volunteerProfiles;
@@ -87,6 +125,11 @@ public class MapService {
         this.ambulances = ambulances;
         this.handovers = handovers;
         this.dispatchProperties = dispatchProperties;
+        this.pharmacies = pharmacies;
+        this.bloodBanks = bloodBanks;
+        this.laboratories = laboratories;
+        this.medicalProviders = medicalProviders;
+        this.routingClient = routingClient;
     }
 
     public record MapFilterRequest(
@@ -100,8 +143,30 @@ public class MapService {
             boolean includeAmbulances,
             Double lat,
             Double lon,
-            Double radiusKm
-    ) { }
+            Double radiusKm,
+            boolean includePharmacies,
+            boolean includeBloodBanks,
+            boolean includeLaboratories,
+            boolean includeProviders,
+            boolean includeRoutes
+    ) {
+        public MapFilterRequest(
+                List<String> priority,
+                List<String> status,
+                List<String> emergencyType,
+                boolean includeIncidents,
+                boolean includeResponders,
+                boolean includeHospitals,
+                boolean includeAeds,
+                boolean includeAmbulances,
+                Double lat,
+                Double lon,
+                Double radiusKm
+        ) {
+            this(priority, status, emergencyType, includeIncidents, includeResponders, includeHospitals,
+                    includeAeds, includeAmbulances, lat, lon, radiusKm, false, false, false, false, false);
+        }
+    }
 
     @Transactional(readOnly = true)
     public MapDtos.MapFeedResponse getFeed(UUID actorId, Set<String> authorities, MapFilterRequest filter) {
@@ -127,7 +192,7 @@ public class MapService {
                 ? scopeResponders(actorId, roleScope, filter.lat(), filter.lon(), effectiveRadiusKm)
                 : List.of();
 
-        List<HospitalDtos.HospitalResponse> hospitalList = filter.includeHospitals()
+        List<HospitalDtos.HospitalResponse> hospitalList = (filter.includeHospitals() || filter.includeRoutes())
                 ? filterHospitals(filter.lat(), filter.lon(), effectiveRadiusKm)
                 : List.of();
 
@@ -140,16 +205,201 @@ public class MapService {
                         ? filterAmbulances(filter.lat(), filter.lon(), effectiveRadiusKm)
                         : List.of();
 
+        List<MapDtos.MapPharmacyMarker> pharmacyList = filter.includePharmacies()
+                ? filterPharmacies(filter.lat(), filter.lon(), effectiveRadiusKm)
+                : List.of();
+
+        List<MapDtos.MapBloodBankMarker> bloodBankList = filter.includeBloodBanks()
+                ? filterBloodBanks(filter.lat(), filter.lon(), effectiveRadiusKm)
+                : List.of();
+
+        List<MapDtos.MapLaboratoryMarker> labList = filter.includeLaboratories()
+                ? filterLaboratories(filter.lat(), filter.lon(), effectiveRadiusKm)
+                : List.of();
+
+        List<MapDtos.MapProviderMarker> providerList = filter.includeProviders()
+                ? filterProviders(filter.lat(), filter.lon(), effectiveRadiusKm)
+                : List.of();
+
+        List<MapDtos.MapActiveRoute> routeList = filter.includeRoutes()
+                ? buildActiveRoutes(scopedIncidents, hospitalList)
+                : List.of();
+
         return new MapDtos.MapFeedResponse(
                 PROTOTYPE_DISCLAIMER,
                 Instant.now(),
                 roleScope,
                 incidentMarkers,
                 responderMarkers,
-                hospitalList,
+                filter.includeHospitals() ? hospitalList : List.of(),
                 aedList,
-                ambulanceList
+                ambulanceList,
+                pharmacyList,
+                bloodBankList,
+                labList,
+                providerList,
+                routeList
         );
+    }
+
+    public MapDtos.MapRouteResponse getRoute(Double fromLat, Double fromLon, Double toLat, Double toLon, String profile) {
+        if (fromLat == null || fromLon == null || toLat == null || toLon == null
+                || !Double.isFinite(fromLat) || !Double.isFinite(fromLon)
+                || !Double.isFinite(toLat) || !Double.isFinite(toLon)
+                || fromLat < -90.0 || fromLat > 90.0 || toLat < -90.0 || toLat > 90.0
+                || fromLon < -180.0 || fromLon > 180.0 || toLon < -180.0 || toLon > 180.0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_COORDINATES",
+                    "fromLat/toLat must be in [-90, 90] and fromLon/toLon must be in [-180, 180]");
+        }
+        String normalizedProfile = profile == null || profile.isBlank()
+                ? "driving"
+                : profile.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_ROUTE_PROFILES.contains(normalizedProfile)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROUTE_PROFILE",
+                    "Route profile must be one of: driving, walking, cycling");
+        }
+        if (routingClient != null) {
+            return routingClient.computeRoute(fromLat, fromLon, toLat, toLon, normalizedProfile);
+        }
+        return OsrmRoutingClient.haversineFallback(fromLat, fromLon, toLat, toLon, normalizedProfile);
+    }
+
+    private List<MapDtos.MapActiveRoute> buildActiveRoutes(
+            List<Incident> scopedIncidents,
+            List<HospitalDtos.HospitalResponse> hospitalList
+    ) {
+        if (scopedIncidents == null || scopedIncidents.isEmpty()) {
+            return List.of();
+        }
+        Map<String, HospitalDtos.HospitalResponse> hospById = new HashMap<>();
+        if (hospitalList != null) {
+            for (HospitalDtos.HospitalResponse h : hospitalList) {
+                if (h.id() != null) hospById.put(h.id(), h);
+            }
+        }
+        Set<UUID> ambulanceIds = scopedIncidents.stream()
+                .map(Incident::getAssignedAmbulanceId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, Ambulance> ambById = new HashMap<>();
+        if (!ambulanceIds.isEmpty()) {
+            ambulances.findAllById(ambulanceIds).forEach(a -> ambById.put(a.getId(), a));
+        }
+
+        List<MapDtos.MapActiveRoute> routes = new ArrayList<>();
+        for (Incident inc : scopedIncidents) {
+            if (inc.getId() == null || inc.getStatus().isTerminal()) continue;
+
+            if (inc.getAssignedAmbulanceId() != null) {
+                Ambulance amb = ambById.get(inc.getAssignedAmbulanceId());
+                if (amb != null && amb.getLatitude() != null && amb.getLongitude() != null) {
+                    MapDtos.MapRouteResponse seg = OsrmRoutingClient.haversineFallback(
+                            amb.getLatitude(), amb.getLongitude(), inc.getLatitude(), inc.getLongitude(), "driving");
+                    routes.add(new MapDtos.MapActiveRoute(
+                            inc.getId().toString(),
+                            "AMBULANCE_TO_INCIDENT",
+                            amb.getCallSign() + " -> Incident",
+                            seg.coordinates(),
+                            seg.distanceMeters(),
+                            seg.estimatedDurationSeconds(),
+                            seg.providerMode()
+                    ));
+                }
+            }
+
+            if (inc.getAssignedHospitalId() != null) {
+                HospitalDtos.HospitalResponse hosp = hospById.get(inc.getAssignedHospitalId().toString());
+                if (hosp != null) {
+                    MapDtos.MapRouteResponse seg = OsrmRoutingClient.haversineFallback(
+                            inc.getLatitude(), inc.getLongitude(), hosp.latitude(), hosp.longitude(), "driving");
+                    routes.add(new MapDtos.MapActiveRoute(
+                            inc.getId().toString(),
+                            "INCIDENT_TO_HOSPITAL",
+                            "Incident -> " + hosp.name(),
+                            seg.coordinates(),
+                            seg.distanceMeters(),
+                            seg.estimatedDurationSeconds(),
+                            seg.providerMode()
+                    ));
+                }
+            }
+        }
+        return routes;
+    }
+
+    private List<MapDtos.MapPharmacyMarker> filterPharmacies(Double lat, Double lon, Double radiusKm) {
+        if (pharmacies == null) return List.of();
+        return pharmacies.findByVerifiedTrueOrderByNameAsc().stream()
+                .filter(p -> withinRadius(lat, lon, radiusKm, p.getLatitude(), p.getLongitude()))
+                .map(p -> new MapDtos.MapPharmacyMarker(
+                        p.getId().toString(),
+                        p.getName(),
+                        p.getAddress(),
+                        p.getLatitude(),
+                        p.getLongitude(),
+                        p.getPhone(),
+                        p.getOpeningHours(),
+                        p.isEmergencySuppliesAvailable(),
+                        distanceKmOrNull(lat, lon, p.getLatitude(), p.getLongitude())
+                ))
+                .toList();
+    }
+
+    private List<MapDtos.MapBloodBankMarker> filterBloodBanks(Double lat, Double lon, Double radiusKm) {
+        if (bloodBanks == null) return List.of();
+        return bloodBanks.findByVerifiedTrueOrderByNameAsc().stream()
+                .filter(b -> withinRadius(lat, lon, radiusKm, b.getLatitude(), b.getLongitude()))
+                .map(b -> new MapDtos.MapBloodBankMarker(
+                        b.getId().toString(),
+                        b.getName(),
+                        b.getAddress(),
+                        b.getLatitude(),
+                        b.getLongitude(),
+                        b.getPhone(),
+                        distanceKmOrNull(lat, lon, b.getLatitude(), b.getLongitude())
+                ))
+                .toList();
+    }
+
+    private List<MapDtos.MapLaboratoryMarker> filterLaboratories(Double lat, Double lon, Double radiusKm) {
+        if (laboratories == null) return List.of();
+        return laboratories.findByVerifiedTrueOrderByNameAsc().stream()
+                .filter(l -> withinRadius(lat, lon, radiusKm, l.getLatitude(), l.getLongitude()))
+                .map(l -> new MapDtos.MapLaboratoryMarker(
+                        l.getId().toString(),
+                        l.getName(),
+                        l.getAddress(),
+                        l.getLatitude(),
+                        l.getLongitude(),
+                        l.getPhone(),
+                        distanceKmOrNull(lat, lon, l.getLatitude(), l.getLongitude())
+                ))
+                .toList();
+    }
+
+    private List<MapDtos.MapProviderMarker> filterProviders(Double lat, Double lon, Double radiusKm) {
+        if (medicalProviders == null) return List.of();
+        return medicalProviders.findByVerifiedTrueOrderByNameAsc().stream()
+                .filter(p -> withinRadius(lat, lon, radiusKm, p.getLatitude(), p.getLongitude()))
+                .map(p -> new MapDtos.MapProviderMarker(
+                        p.getId().toString(),
+                        p.getName(),
+                        p.getProviderType(),
+                        p.getSpecialty(),
+                        p.getAddress(),
+                        p.getLatitude(),
+                        p.getLongitude(),
+                        p.getPhone(),
+                        p.isTelemedicineEnabled(),
+                        p.isOnDuty(),
+                        distanceKmOrNull(lat, lon, p.getLatitude(), p.getLongitude())
+                ))
+                .toList();
+    }
+
+    private Double distanceKmOrNull(Double refLat, Double refLon, double targetLat, double targetLon) {
+        if (refLat == null || refLon == null) return null;
+        return round2(SmartDispatchService.haversineKm(refLat, refLon, targetLat, targetLon));
     }
 
     private void validateLocationFilter(Double lat, Double lon, Double radiusKm) {

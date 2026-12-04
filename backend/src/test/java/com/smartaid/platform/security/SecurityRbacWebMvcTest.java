@@ -4,6 +4,10 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +24,7 @@ import com.smartaid.platform.admin.AdminService;
 import com.smartaid.platform.analytics.AnalyticsController;
 import com.smartaid.platform.analytics.AnalyticsService;
 import com.smartaid.platform.audit.AuditService;
+import com.smartaid.platform.auth.UserAccountRepository;
 import com.smartaid.platform.common.SandboxAdapterStatus;
 import com.smartaid.platform.disaster.DisasterController;
 import com.smartaid.platform.disaster.DisasterService;
@@ -41,16 +46,23 @@ import com.smartaid.platform.smarter.SmartErController;
 import com.smartaid.platform.volunteer.VolunteerDtos;
 import com.smartaid.platform.volunteer.VolunteerService;
 import com.smartaid.platform.websocket.WebSocketConfig;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import javax.crypto.SecretKey;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -96,6 +108,9 @@ class SecurityRbacWebMvcTest {
     @Autowired
     private JwtService jwtService;
 
+    @Value("${smartaid.security.jwt-secret}")
+    private String jwtSecret;
+
     @MockitoBean private IncidentService incidentService;
     @MockitoBean private VolunteerService volunteerService;
     @MockitoBean private HospitalRepository hospitalRepository;
@@ -107,6 +122,7 @@ class SecurityRbacWebMvcTest {
     @MockitoBean private MapService mapService;
     @MockitoBean private AnalyticsService analyticsService;
     @MockitoBean private DisasterService disasterService;
+    @MockitoBean private UserAccountRepository userAccountRepository;
 
     private Authentication auth(String... roles) {
         List<SimpleGrantedAuthority> authorities = Arrays.stream(roles)
@@ -288,6 +304,7 @@ class SecurityRbacWebMvcTest {
         UUID userId = UUID.randomUUID();
         String emsJwt = jwtService.createAccessToken(userId, "ems@smartaid.local", List.of("USER", "EMS"));
 
+        when(userAccountRepository.existsByIdAndEnabledTrue(userId)).thenReturn(true);
         when(mapService.getFeed(eq(userId), any(), any())).thenReturn(new MapDtos.MapFeedResponse(
             MapService.PROTOTYPE_DISCLAIMER, Instant.now(), "EMS_ADMIN",
             List.of(), List.of(), List.of(), List.of(), List.of()
@@ -329,6 +346,9 @@ class SecurityRbacWebMvcTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"triageTag\":\"RED\",\"notes\":\"Immediate\"}"))
             .andExpect(status().isOk());
+
+        verify(userAccountRepository, times(2)).existsByIdAndEnabledTrue(userId);
+        verifyNoMoreInteractions(userAccountRepository);
     }
 
     @Test
@@ -372,5 +392,190 @@ class SecurityRbacWebMvcTest {
                 .with(authentication(auth("USER"))))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void jwtBearerToken_forDisabledOrDeletedUser_isRejectedWith401Unauthenticated() throws Exception {
+        UUID disabledId = UUID.randomUUID();
+        UUID incidentId = UUID.randomUUID();
+        String disabledJwt = jwtService.createAccessToken(
+            disabledId, "disabled@smartaid.local", List.of("USER", "VOLUNTEER", "ADMIN"));
+        when(userAccountRepository.existsByIdAndEnabledTrue(disabledId)).thenReturn(false);
+
+        // @PreAuthorize("isAuthenticated()")
+        mockMvc.perform(get("/api/map/feed")
+                .header("Authorization", "Bearer " + disabledJwt))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+            .andExpect(jsonPath("$.message").value("Authentication is required"))
+            .andExpect(jsonPath("$.path").value("/api/map/feed"));
+
+        // @PreAuthorize("hasRole('ADMIN')") -> must return 401 UNAUTHENTICATED, not 403 or 200
+        mockMvc.perform(get("/api/admin/overview")
+                .header("Authorization", "Bearer " + disabledJwt))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+            .andExpect(jsonPath("$.path").value("/api/admin/overview"));
+
+        // Filter-chain-only endpoint (no @PreAuthorize on IncidentController#mine)
+        mockMvc.perform(get("/api/incidents/mine")
+                .header("Authorization", "Bearer " + disabledJwt))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+            .andExpect(jsonPath("$.path").value("/api/incidents/mine"));
+
+        // @PreAuthorize("hasRole('VOLUNTEER')") mutation endpoint
+        mockMvc.perform(post("/api/incidents/{id}/accept", incidentId)
+                .header("Authorization", "Bearer " + disabledJwt))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+            .andExpect(jsonPath("$.path").value("/api/incidents/" + incidentId + "/accept"));
+
+        // Auth filter must reject before path-parameter UUID conversion (401, not 400 INVALID_REQUEST)
+        mockMvc.perform(get("/api/hospitals/not-a-uuid")
+                .header("Authorization", "Bearer " + disabledJwt))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+            .andExpect(jsonPath("$.path").value("/api/hospitals/not-a-uuid"));
+
+        UUID activeThenDisabledId = UUID.randomUUID();
+        String activeThenDisabledJwt = jwtService.createAccessToken(
+            activeThenDisabledId, "ems.revoked@smartaid.local", List.of("USER", "EMS"));
+        when(userAccountRepository.existsByIdAndEnabledTrue(activeThenDisabledId)).thenReturn(true);
+        when(mapService.getFeed(eq(activeThenDisabledId), any(), any())).thenReturn(new MapDtos.MapFeedResponse(
+            MapService.PROTOTYPE_DISCLAIMER, Instant.now(), "EMS_ADMIN",
+            List.of(), List.of(), List.of(), List.of(), List.of()
+        ));
+
+        mockMvc.perform(get("/api/map/feed")
+                .header("Authorization", "Bearer " + activeThenDisabledJwt))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.roleScope").value("EMS_ADMIN"));
+
+        when(userAccountRepository.existsByIdAndEnabledTrue(activeThenDisabledId)).thenReturn(false);
+
+        mockMvc.perform(get("/api/map/feed")
+                .header("Authorization", "Bearer " + activeThenDisabledJwt))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        verify(userAccountRepository, times(5)).existsByIdAndEnabledTrue(disabledId);
+        verify(userAccountRepository, times(2)).existsByIdAndEnabledTrue(activeThenDisabledId);
+        verifyNoMoreInteractions(userAccountRepository);
+        verify(mapService, times(1)).getFeed(eq(activeThenDisabledId), any(), any());
+        verifyNoMoreInteractions(mapService);
+        verifyNoInteractions(adminService, incidentService, volunteerService, hospitalService);
+    }
+
+    @Test
+    void jwtBearerToken_rejectsExpiredWrongKeyMalformedClaimsAndNonBearerHeaders_and_handlesEmptyRolesAndRepoFailureSafely() throws Exception {
+        SecretKey signingKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+        SecretKey wrongKey = Keys.hmacShaKeyFor(
+            "WrongSecretKeyUsedByAttackerAtLeast32BytesLong!".getBytes(StandardCharsets.UTF_8));
+
+        UUID enabledUserId = UUID.randomUUID();
+        when(userAccountRepository.existsByIdAndEnabledTrue(enabledUserId)).thenReturn(true);
+
+        String expiredJwt = Jwts.builder()
+            .subject(enabledUserId.toString())
+            .claim("email", "enabled@smartaid.local")
+            .claim("roles", List.of("USER", "ADMIN"))
+            .issuedAt(Date.from(Instant.now().minusSeconds(120)))
+            .expiration(Date.from(Instant.now().minusSeconds(60)))
+            .signWith(signingKey)
+            .compact();
+
+        String wrongKeyJwt = Jwts.builder()
+            .subject(enabledUserId.toString())
+            .claim("roles", List.of("USER", "ADMIN"))
+            .issuedAt(Date.from(Instant.now()))
+            .expiration(Date.from(Instant.now().plusSeconds(300)))
+            .signWith(wrongKey)
+            .compact();
+
+        String missingRolesJwt = Jwts.builder()
+            .subject(enabledUserId.toString())
+            .issuedAt(Date.from(Instant.now()))
+            .expiration(Date.from(Instant.now().plusSeconds(300)))
+            .signWith(signingKey)
+            .compact();
+
+        String stringRolesJwt = Jwts.builder()
+            .subject(enabledUserId.toString())
+            .claim("roles", "ADMIN")
+            .issuedAt(Date.from(Instant.now()))
+            .expiration(Date.from(Instant.now().plusSeconds(300)))
+            .signWith(signingKey)
+            .compact();
+
+        String nonUuidSubJwt = Jwts.builder()
+            .subject("not-a-uuid")
+            .claim("roles", List.of("USER", "ADMIN"))
+            .issuedAt(Date.from(Instant.now()))
+            .expiration(Date.from(Instant.now().plusSeconds(300)))
+            .signWith(signingKey)
+            .compact();
+
+        for (String headerValue : List.of(
+                "Bearer " + expiredJwt,
+                "Bearer " + wrongKeyJwt,
+                "Bearer " + missingRolesJwt,
+                "Bearer " + stringRolesJwt,
+                "Bearer " + nonUuidSubJwt,
+                "Bearer invalid.jwt.token",
+                "Bearer ",
+                "Bearer",
+                "Basic dXNlcjpwYXNz")) {
+            mockMvc.perform(get("/api/map/feed")
+                    .header("Authorization", headerValue))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        }
+
+        verifyNoInteractions(userAccountRepository);
+
+        // Enabled user with empty roles list authenticates (200 on isAuthenticated()) and is denied ADMIN route (403)
+        String emptyRolesJwt = jwtService.createAccessToken(enabledUserId, "empty.roles@smartaid.local", List.of());
+        when(mapService.getFeed(eq(enabledUserId), any(), any())).thenReturn(new MapDtos.MapFeedResponse(
+            MapService.PROTOTYPE_DISCLAIMER, Instant.now(), "CITIZEN",
+            List.of(), List.of(), List.of(), List.of(), List.of()
+        ));
+
+        mockMvc.perform(get("/api/map/feed")
+                .header("Authorization", "Bearer " + emptyRolesJwt))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.roleScope").value("CITIZEN"));
+
+        mockMvc.perform(get("/api/admin/overview")
+                .header("Authorization", "Bearer " + emptyRolesJwt))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        // Transient repository failure must fail closed (401 UNAUTHENTICATED, never 500 or authenticated)
+        UUID failingLookupId = UUID.randomUUID();
+        String failingLookupJwt = jwtService.createAccessToken(
+            failingLookupId, "db.fail@smartaid.local", List.of("USER", "ADMIN"));
+        when(userAccountRepository.existsByIdAndEnabledTrue(failingLookupId))
+            .thenThrow(new DataAccessResourceFailureException("Simulated database unavailability"));
+
+        mockMvc.perform(get("/api/admin/overview")
+                .header("Authorization", "Bearer " + failingLookupJwt))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.status").value(401))
+            .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+
+        verify(userAccountRepository, times(2)).existsByIdAndEnabledTrue(enabledUserId);
+        verify(userAccountRepository, times(1)).existsByIdAndEnabledTrue(failingLookupId);
+        verifyNoMoreInteractions(userAccountRepository);
+        verify(mapService, times(1)).getFeed(eq(enabledUserId), any(), any());
+        verifyNoMoreInteractions(mapService);
+        verifyNoInteractions(adminService);
     }
 }

@@ -14,21 +14,45 @@ enum RegistrationType {
 
 class Session {
   const Session({
+    this.userId,
     required this.accessToken,
     required this.refreshToken,
     required this.displayName,
     required this.email,
     required this.roles,
   });
+  final String? userId;
   final String accessToken;
   final String refreshToken;
   final String displayName;
   final String email;
   final List<String> roles;
+
+  String? get resolvedUserId => userId ?? extractUserIdFromJwt(accessToken);
+
+  static String? extractUserIdFromJwt(String? token) {
+    if (token == null || token.isEmpty) return null;
+    final parts = token.split('.');
+    if (parts.length < 2) return null;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final decoded = utf8.decode(base64Url.decode(normalized));
+      final map = jsonDecode(decoded);
+      if (map is Map<String, dynamic>) {
+        final sub = map['sub']?.toString();
+        if (sub != null && sub.isNotEmpty) return sub;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   factory Session.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>;
+    final accessToken = json['accessToken'] as String;
     return Session(
-      accessToken: json['accessToken'] as String,
+      userId:
+          user['id']?.toString() ?? extractUserIdFromJwt(accessToken),
+      accessToken: accessToken,
       refreshToken: json['refreshToken'] as String,
       displayName: user['displayName'] as String,
       email: user['email'] as String,
@@ -42,6 +66,8 @@ class Session {
   }) {
     final json = jsonDecode(value) as Map<String, dynamic>;
     return Session(
+      userId:
+          json['userId']?.toString() ?? extractUserIdFromJwt(accessToken),
       accessToken: accessToken,
       refreshToken: refreshToken,
       displayName: json['displayName'] as String,
@@ -49,8 +75,12 @@ class Session {
       roles: (json['roles'] as List<dynamic>).cast<String>(),
     );
   }
-  String toCachedJson() =>
-      jsonEncode({'displayName': displayName, 'email': email, 'roles': roles});
+  String toCachedJson() => jsonEncode({
+    if (userId != null) 'userId': userId,
+    'displayName': displayName,
+    'email': email,
+    'roles': roles,
+  });
 }
 
 class AuthRepository {

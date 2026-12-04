@@ -20,84 +20,143 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api")
 public class BloodBankController {
-    private final HealthcareService healthcare;
+    private final BloodBankService bloodBankService;
 
-    public BloodBankController(HealthcareService healthcare) {
-        this.healthcare = healthcare;
+    public BloodBankController(BloodBankService bloodBankService) {
+        this.bloodBankService = bloodBankService;
     }
 
     @GetMapping("/blood-banks")
-    public List<BloodBank> listBloodBanks() {
-        return healthcare.listBloodBanks();
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.BloodBankResponse> listBloodBanks() {
+        return bloodBankService.listBloodBanks();
     }
 
     @GetMapping("/blood-banks/{bankId}")
-    public BloodBank getBloodBank(@PathVariable UUID bankId) {
-        return healthcare.getBloodBank(bankId);
+    @PreAuthorize("isAuthenticated()")
+    public HealthcareDtos.BloodBankResponse getBloodBank(@PathVariable UUID bankId) {
+        return bloodBankService.getBloodBank(bankId);
     }
 
     @PostMapping("/blood-banks")
     @PreAuthorize("hasAnyRole('BLOOD_BANK_STAFF', 'ADMIN')")
-    public ResponseEntity<BloodBank> createBloodBank(
+    public ResponseEntity<HealthcareDtos.BloodBankResponse> createBloodBank(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreateBloodBankRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.createBloodBank(AuthContextHelper.userId(auth), request));
+                .body(bloodBankService.createBloodBank(auth, request));
     }
 
     @GetMapping("/blood-banks/inventory")
-    public List<BloodInventory> searchInventory(@RequestParam(required = false) String bloodGroup) {
-        return healthcare.searchBloodInventory(bloodGroup);
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.BloodInventoryResponse> searchInventory(@RequestParam(required = false) String bloodGroup) {
+        return bloodBankService.searchBloodInventory(bloodGroup);
     }
 
     @GetMapping("/blood-banks/{bankId}/inventory")
-    public List<BloodInventory> getBankInventory(@PathVariable UUID bankId) {
-        return healthcare.getBloodBankInventory(bankId);
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.BloodInventoryResponse> getBankInventory(@PathVariable UUID bankId) {
+        return bloodBankService.getBloodBankInventory(bankId);
     }
 
     @PutMapping("/blood-banks/{bankId}/inventory/{bloodGroup}")
     @PreAuthorize("hasAnyRole('BLOOD_BANK_STAFF', 'ADMIN')")
-    public BloodInventory updateInventory(
+    public HealthcareDtos.BloodInventoryResponse updateInventory(
             Authentication auth,
             @PathVariable UUID bankId,
             @PathVariable String bloodGroup,
             @Valid @RequestBody HealthcareDtos.UpdateBloodInventoryRequest request
     ) {
-        return healthcare.updateBloodInventory(AuthContextHelper.userId(auth), bankId, bloodGroup, request.unitsAvailable());
+        return bloodBankService.updateBloodInventory(auth, bankId, bloodGroup, request.unitsAvailable());
     }
 
     @PostMapping("/blood-requests")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<BloodRequest> createBloodRequest(
+    public ResponseEntity<HealthcareDtos.BloodRequestResponse> createBloodRequest(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreateBloodRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.createBloodRequest(AuthContextHelper.userId(auth), request));
+                .body(bloodBankService.createBloodRequest(AuthContextHelper.userId(auth), request));
     }
 
     @GetMapping("/blood-requests")
     @PreAuthorize("isAuthenticated()")
-    public List<BloodRequest> listBloodRequests(Authentication auth) {
-        boolean privileged = AuthContextHelper.hasAnyRole(auth, "BLOOD_BANK_STAFF", "HOSPITAL", "EMS", "ADMIN");
-        return healthcare.listBloodRequests(AuthContextHelper.userId(auth), privileged);
+    public List<HealthcareDtos.BloodRequestResponse> listBloodRequests(Authentication auth) {
+        return bloodBankService.listBloodRequests(auth);
     }
 
     @GetMapping("/blood-requests/{reqId}")
     @PreAuthorize("isAuthenticated()")
-    public BloodRequest getBloodRequest(Authentication auth, @PathVariable UUID reqId) {
-        boolean privileged = AuthContextHelper.hasAnyRole(auth, "BLOOD_BANK_STAFF", "HOSPITAL", "EMS", "ADMIN");
-        return healthcare.getBloodRequest(reqId, AuthContextHelper.userId(auth), privileged);
+    public HealthcareDtos.BloodRequestResponse getBloodRequest(Authentication auth, @PathVariable UUID reqId) {
+        return bloodBankService.getBloodRequest(auth, reqId);
     }
 
     @PatchMapping("/blood-requests/{reqId}/status")
     @PreAuthorize("hasAnyRole('BLOOD_BANK_STAFF', 'HOSPITAL', 'ADMIN')")
-    public BloodRequest updateBloodRequestStatus(
+    public HealthcareDtos.BloodRequestResponse updateBloodRequestStatus(
             Authentication auth,
             @PathVariable UUID reqId,
             @Valid @RequestBody HealthcareDtos.UpdateStatusRequest request
     ) {
-        return healthcare.updateBloodRequestStatus(AuthContextHelper.userId(auth), reqId, request.status());
+        return bloodBankService.updateBloodRequestStatus(auth, reqId, request);
+    }
+
+    @GetMapping("/blood-requests/{reqId}/matching-donors")
+    @PreAuthorize("hasAnyRole('BLOOD_BANK_STAFF', 'HOSPITAL', 'ADMIN')")
+    public HealthcareDtos.MatchingDonorsResponse getMatchingDonors(Authentication auth, @PathVariable UUID reqId) {
+        return bloodBankService.getMatchingDonors(auth, reqId);
+    }
+
+    @GetMapping("/blood-donors/me")
+    @PreAuthorize("isAuthenticated()")
+    public HealthcareDtos.BloodDonorProfileResponse getMyDonorProfile(Authentication auth) {
+        return bloodBankService.getMyDonorProfile(AuthContextHelper.userId(auth));
+    }
+
+    @PutMapping("/blood-donors/me")
+    @PreAuthorize("isAuthenticated()")
+    public HealthcareDtos.BloodDonorProfileResponse upsertMyDonorProfile(
+            Authentication auth,
+            @Valid @RequestBody HealthcareDtos.BloodDonorProfileRequest request
+    ) {
+        return bloodBankService.upsertMyDonorProfile(AuthContextHelper.userId(auth), request);
+    }
+
+    @PostMapping("/blood-donation-offers")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<HealthcareDtos.BloodDonationOfferResponse> createDonationOffer(
+            Authentication auth,
+            @Valid @RequestBody HealthcareDtos.CreateBloodDonationOfferRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(bloodBankService.createDonationOffer(AuthContextHelper.userId(auth), request));
+    }
+
+    @GetMapping("/blood-donation-offers/mine")
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.BloodDonationOfferResponse> myDonationOffers(Authentication auth) {
+        return bloodBankService.myDonationOffers(AuthContextHelper.userId(auth));
+    }
+
+    @GetMapping("/blood-donation-offers")
+    @PreAuthorize("hasAnyRole('BLOOD_BANK_STAFF', 'HOSPITAL', 'ADMIN')")
+    public List<HealthcareDtos.BloodDonationOfferResponse> listDonationOffers(
+            Authentication auth,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) UUID bloodBankId
+    ) {
+        return bloodBankService.listDonationOffers(auth, status, bloodBankId);
+    }
+
+    @PatchMapping("/blood-donation-offers/{offerId}/status")
+    @PreAuthorize("isAuthenticated()")
+    public HealthcareDtos.BloodDonationOfferResponse updateDonationOfferStatus(
+            Authentication auth,
+            @PathVariable UUID offerId,
+            @Valid @RequestBody HealthcareDtos.UpdateBloodOfferStatusRequest request
+    ) {
+        return bloodBankService.updateDonationOfferStatus(auth, offerId, request);
     }
 }

@@ -72,7 +72,12 @@ class _RecommendationsState extends ConsumerState<_Recommendations> {
     try {
       await ref
           .read(smartErRepositoryProvider)
-          .confirmDestination(widget.incidentId, hospital.hospitalName);
+          .confirmDestination(
+            widget.incidentId,
+            hospital.hospitalName,
+            hospitalId: hospital.hospitalId,
+            etaMinutes: hospital.etaMinutes,
+          );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

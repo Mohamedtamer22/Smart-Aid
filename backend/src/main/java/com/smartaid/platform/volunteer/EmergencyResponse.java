@@ -28,6 +28,9 @@ public class EmergencyResponse {
     @Column(name = "volunteer_id", nullable = false)
     private UUID volunteerId;
 
+    @Column(name = "ambulance_id")
+    private UUID ambulanceId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "response_status", nullable = false)
     private MissionStatus responseStatus;
@@ -100,6 +103,8 @@ public class EmergencyResponse {
     public void setId(UUID id) { this.id = id; }
     public UUID getIncidentId() { return incidentId; }
     public UUID getVolunteerId() { return volunteerId; }
+    public UUID getAmbulanceId() { return ambulanceId; }
+    public void setAmbulanceId(UUID ambulanceId) { this.ambulanceId = ambulanceId; }
     public MissionStatus getResponseStatus() { return responseStatus; }
     public String getTaskType() { return taskType; }
     public void setTaskType(String taskType) { this.taskType = taskType; }

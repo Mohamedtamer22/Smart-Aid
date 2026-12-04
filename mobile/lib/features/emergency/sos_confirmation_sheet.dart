@@ -6,15 +6,40 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../offline/offline_emergency_page.dart';
 import 'active_emergency_page.dart';
+import 'emergency_presenter.dart';
 import 'emergency_repository.dart';
 import 'sos_controller.dart';
 
-class SosConfirmationSheet extends ConsumerWidget {
+class SosConfirmationSheet extends ConsumerStatefulWidget {
   const SosConfirmationSheet({super.key, this.triage});
   final EmergencyTriage? triage;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SosConfirmationSheet> createState() =>
+      _SosConfirmationSheetState();
+}
+
+class _SosConfirmationSheetState extends ConsumerState<SosConfirmationSheet> {
+  static const _types = ['MEDICAL', 'CARDIAC', 'TRAUMA', 'ACCIDENT', 'OTHER'];
+
+  late String _emergencyType;
+  late final TextEditingController _notesController;
+
+  @override
+  void initState() {
+    super.initState();
+    _emergencyType = widget.triage?.selectedEmergencyType ?? 'MEDICAL';
+    _notesController = TextEditingController(text: widget.triage?.notes ?? '');
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final state = ref.watch(sosControllerProvider);
     ref.listen<AsyncValue<EmergencyIncident?>>(
@@ -99,7 +124,41 @@ class SosConfirmationSheet extends ConsumerWidget {
                 context,
               ).textTheme.bodyMedium?.copyWith(color: AppTheme.textMuted),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            Text(
+              l.text('selectEmergencyType'),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: _types
+                  .map(
+                    (type) => ChoiceChip(
+                      label: Text(emergencyTypeLabel(l, type)),
+                      selected: _emergencyType == type,
+                      onSelected: state.isLoading
+                          ? null
+                          : (_) => setState(() => _emergencyType = type),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _notesController,
+              maxLines: 2,
+              maxLength: 500,
+              enabled: !state.isLoading,
+              decoration: InputDecoration(
+                labelText: l.text('optionalNotes'),
+                hintText: l.text('optionalNotesHint'),
+              ),
+            ),
+            const SizedBox(height: 12),
             Consumer(
               builder: (context, ref, _) {
                 final locAsync = ref.watch(userLocationProvider);
@@ -345,7 +404,13 @@ class SosConfirmationSheet extends ConsumerWidget {
                         ? null
                         : () => ref
                               .read(sosControllerProvider.notifier)
-                              .send(triage: triage),
+                              .send(
+                                triage: widget.triage,
+                                emergencyType: _emergencyType,
+                                notes: _notesController.text.trim().isEmpty
+                                    ? null
+                                    : _notesController.text.trim(),
+                              ),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.emergencyRed,
                     ),

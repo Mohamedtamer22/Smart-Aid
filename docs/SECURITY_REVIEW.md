@@ -10,7 +10,7 @@
 
 | Security Domain | Implemented Control | Live Verification Evidence |
 | :--- | :--- | :--- |
-| **Credential Storage** | `BCryptPasswordEncoder`. Plaintext passwords are never persisted. | **VERIFIED:** Passwords stored only as salted BCrypt hashes in PostgreSQL `users` table; verified in registration & login flows. |
+| **Credential Storage** | `BCryptPasswordEncoder` (strength 12). Plaintext passwords are never persisted. | **VERIFIED:** Passwords stored only as salted BCrypt hashes in PostgreSQL `users` table; verified in registration & login flows. |
 | **Access & Refresh Tokens** | Short-lived HMAC-SHA256 JWT containing user UUID + role claims (`USER`, `VOLUNTEER`, `EMS`, `HOSPITAL`, `ADMIN`, `PHARMACIST`, `LAB_STAFF`, `BLOOD_BANK_STAFF`, `DOCTOR`), paired with SHA-256 hashed rotating refresh tokens. | **VERIFIED:** Validated by `JwtAuthenticationFilter`. Tampered/missing JWT returns HTTP `401 UNAUTHENTICATED`; replayed refresh token returns HTTP `401` (`T2-F02-05`, `T2-F07-04`). |
 | **Role-Based Authorization (RBAC) & Validation** | Spring Method Security (`@PreAuthorize`) across 24 controllers (`SecurityConfig.java`), strict Bean Validation on request DTOs & collections (`@NotNull`, size/range bounds), structured error mapping (`GlobalExceptionHandler`). | **VERIFIED:** Tested across all 9 roles (`SecurityRbacWebMvcTest`, `T2-F02-03`, `T4-SCEN-05`), plus negative bounds in `T2-F01-*` & `T2-F04-01`. |
 | **Role-Scoped Spatial Privacy** | `MapService` filters standby volunteers and reporter PII strictly by authenticated role (`USER`, `VOLUNTEER`, healthcare roles, `EMS`/`ADMIN`). | **VERIFIED:** Verified in `MapServiceTest` and live E2E `T2-F05-01..03` / `T3-PAIR-02`. |

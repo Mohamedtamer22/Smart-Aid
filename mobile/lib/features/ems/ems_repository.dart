@@ -10,6 +10,12 @@ class EmsIncident {
     this.latitude,
     this.longitude,
     this.createdAt,
+    this.triageTag,
+    this.assignedHospitalId,
+    this.assignedAmbulanceId,
+    this.assignedDoctorId,
+    this.etaToSceneMinutes,
+    this.etaToHospitalMinutes,
   });
 
   final String id;
@@ -19,6 +25,12 @@ class EmsIncident {
   final double? latitude;
   final double? longitude;
   final DateTime? createdAt;
+  final String? triageTag;
+  final String? assignedHospitalId;
+  final String? assignedAmbulanceId;
+  final String? assignedDoctorId;
+  final int? etaToSceneMinutes;
+  final int? etaToHospitalMinutes;
 
   bool get hasCoordinates => latitude != null && longitude != null;
 
@@ -34,6 +46,12 @@ class EmsIncident {
       createdAt: json['createdAt'] == null
           ? null
           : DateTime.tryParse(json['createdAt'].toString()),
+      triageTag: json['triageTag'] as String?,
+      assignedHospitalId: json['assignedHospitalId']?.toString(),
+      assignedAmbulanceId: json['assignedAmbulanceId']?.toString(),
+      assignedDoctorId: json['assignedDoctorId']?.toString(),
+      etaToSceneMinutes: (json['etaToSceneMinutes'] as num?)?.toInt(),
+      etaToHospitalMinutes: (json['etaToHospitalMinutes'] as num?)?.toInt(),
     );
   }
 }
@@ -196,6 +214,134 @@ class EmsRepository {
         '/api/ems/incidents/$incidentId/assign-responders',
         data: {'responders': responders},
       );
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<EmsIncident> assignAmbulance(
+    String incidentId, {
+    required String ambulanceId,
+    int? etaMinutes,
+  }) async {
+    try {
+      final res = await _api.post<Map<String, dynamic>>(
+        '/api/ems/incidents/$incidentId/assign-ambulance',
+        data: {
+          'ambulanceId': ambulanceId,
+          'etaMinutes': ?etaMinutes,
+        },
+      );
+      final incMap = res.data?['incident'] as Map<String, dynamic>?;
+      return EmsIncident.fromJson(incMap ?? res.data!);
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<EmsIncident> assignDoctor(
+    String incidentId, {
+    required String doctorUserId,
+    String? notes,
+  }) async {
+    try {
+      final res = await _api.post<Map<String, dynamic>>(
+        '/api/ems/incidents/$incidentId/assign-doctor',
+        data: {
+          'doctorUserId': doctorUserId,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        },
+      );
+      final incMap = res.data?['incident'] as Map<String, dynamic>?;
+      return EmsIncident.fromJson(incMap ?? res.data!);
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<void> updateIncidentStatus(
+    String incidentId, {
+    required String status,
+    String? reason,
+  }) async {
+    try {
+      await _api.patch<Map<String, dynamic>>(
+        '/api/incidents/$incidentId/status',
+        data: {
+          'status': status,
+          if (reason != null && reason.trim().isNotEmpty)
+            'reason': reason.trim(),
+        },
+      );
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<Map<String, dynamic>> createHandover({
+    required String incidentId,
+    required String receivingHospitalId,
+    String? triageSummary,
+    String? vitalSigns,
+    String? interventionsAdministered,
+    String? allergyAlerts,
+    String? medicationNotes,
+  }) async {
+    try {
+      final res = await _api.post<Map<String, dynamic>>(
+        '/api/handovers',
+        data: {
+          'incidentId': incidentId,
+          'receivingHospitalId': receivingHospitalId,
+          if (triageSummary != null && triageSummary.trim().isNotEmpty)
+            'triageSummary': triageSummary.trim(),
+          if (vitalSigns != null && vitalSigns.trim().isNotEmpty)
+            'vitalSigns': vitalSigns.trim(),
+          if (interventionsAdministered != null &&
+              interventionsAdministered.trim().isNotEmpty)
+            'interventionsAdministered': interventionsAdministered.trim(),
+          if (allergyAlerts != null && allergyAlerts.trim().isNotEmpty)
+            'allergyAlerts': allergyAlerts.trim(),
+          if (medicationNotes != null && medicationNotes.trim().isNotEmpty)
+            'medicationNotes': medicationNotes.trim(),
+        },
+      );
+      return Map<String, dynamic>.from(res.data ?? const {});
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listAmbulances() async {
+    try {
+      final res = await _api.get<List<dynamic>>('/api/ambulances');
+      return (res.data ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listDoctors() async {
+    try {
+      final res = await _api.get<List<dynamic>>(
+        '/api/medical-providers?type=DOCTOR',
+      );
+      return (res.data ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    } on DioException catch (error) {
+      throw ApiFailure.fromDio(error);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listHospitals() async {
+    try {
+      final res = await _api.get<List<dynamic>>('/api/hospitals');
+      return (res.data ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
     } on DioException catch (error) {
       throw ApiFailure.fromDio(error);
     }

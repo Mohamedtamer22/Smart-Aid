@@ -4,6 +4,7 @@ export interface EccStrings {
   langGroupAria: string;
   langEn: string;
   langAr: string;
+  skipToMain: string;
   heroBadge: string;
   heroBrandName: string;
   heroBrandTeam: string;
@@ -41,37 +42,79 @@ export interface EccStrings {
   roleUser: string;
   sidebarTitle: string;
   sidebarSub: string;
+  menuToggleAria: string;
   liveSync: string;
   syncPaused: string;
+  stompLive: string;
+  stompReconnecting: string;
+  stompOffline: string;
   on: string;
   off: string;
   opsSection: string;
+  portalsSection: string;
   govSection: string;
   navOverview: string;
+  navCitizen: string;
+  navVolunteer: string;
+  navEms: string;
   navMap: string;
+  navDisaster: string;
   navHospitals: string;
+  navDoctor: string;
   navPharmacy: string;
   navBloodBank: string;
+  navLab: string;
   navProviders: string;
   navAdmin: string;
   navAnalytics: string;
+  navNotifications: string;
   lastSyncLabel: string;
   signOut: string;
   headerEyebrow: string;
   demoChip: string;
   pageTitles: {
     overview: string;
+    citizen: string;
+    volunteer: string;
+    ems: string;
     map: string;
+    disaster: string;
     hospitals: string;
+    doctor: string;
     pharmacy: string;
     bloodbank: string;
+    laboratory: string;
     providers: string;
     admin: string;
     analytics: string;
+    notifications: string;
   };
   pageSubtitle: string;
   refreshNow: string;
   dismissAria: string;
+  backendOfflineBanner: string;
+  sessionExpiredBanner: string;
+  accessDeniedBanner: string;
+  retrySync: string;
+  // Notifications & Audio
+  notifBellAria: string;
+  notifTitle: string;
+  notifUnreadOnly: string;
+  notifAllCategories: string;
+  notifMarkAllRead: string;
+  notifEmpty: string;
+  notifOpenTarget: string;
+  notifMarkRead: string;
+  notifSoundOn: string;
+  notifSoundOff: string;
+  notifBrowserAsk: string;
+  notifBrowserGranted: string;
+  notifBrowserDenied: string;
+  notifPrefsTitle: string;
+  notifSavePrefs: string;
+  sosLiveAlertTitle: string;
+  sosViewIncident: string;
+  // Overview & EMS
   kpiActiveSos: string;
   kpiCriticalPriority: string;
   kpiHospitals: string;
@@ -88,11 +131,59 @@ export interface EccStrings {
   btnSmartEr: string;
   btnResponders: string;
   btnAssignEms: string;
+  btnDetails: string;
   smartErPanelTitle: string;
   close: string;
   fleetTitle: string;
   fleetSub: string;
   noAmbulancesMsg: string;
+  // Tables & Common labels
+  colIncidentId: string;
+  colType: string;
+  colPriority: string;
+  colStatus: string;
+  colCoords: string;
+  colCreated: string;
+  colActions: string;
+  colCallSign: string;
+  colOpStatus: string;
+  colLocation: string;
+  colHospital: string;
+  colLastVerified: string;
+  colCongestionPresets: string;
+  colAction: string;
+  colIncident: string;
+  colTriageSummary: string;
+  colVitalSigns: string;
+  colInterventions: string;
+  colOrderId: string;
+  colMedicine: string;
+  colPatient: string;
+  colQty: string;
+  colFulfillment: string;
+  colAddress: string;
+  colTrackingCode: string;
+  colCourier: string;
+  colEtaCol: string;
+  colDestination: string;
+  colBloodGroup: string;
+  colUnits: string;
+  colUrgency: string;
+  colAppointmentId: string;
+  colScheduled: string;
+  colResultSummary: string;
+  colBookingId: string;
+  colComplaint: string;
+  colName: string;
+  colEmail: string;
+  colAssignedRoles: string;
+  colResponderName: string;
+  colVerified: string;
+  colAvailability: string;
+  colEntity: string;
+  colTimestamp: string;
+  colTraceId: string;
+  // Hospital
   hospTitle: string;
   hospSub: string;
   verified: string;
@@ -107,6 +198,7 @@ export interface EccStrings {
   handoverSub: string;
   ackReceipt: string;
   noHandoversMsg: string;
+  // Analytics
   demoBaseline: string;
   dbComputed: string;
   avgResponse: string;
@@ -124,6 +216,7 @@ export interface EccStrings {
   sandboxSectionSub: string;
   adaptersLabel: string;
   noAdaptersMsg: string;
+  // Spatial Map
   mapTitle: string;
   mapSubPrefix: string;
   mapScopeLabel: string;
@@ -144,6 +237,11 @@ export interface EccStrings {
   layerHospitals: string;
   layerAeds: string;
   layerAmbulances: string;
+  layerPharmacies: string;
+  layerBloodBanks: string;
+  layerLabs: string;
+  layerProviders: string;
+  layerRoutes: string;
   toolbarAria: string;
   zoomInAria: string;
   zoomOutAria: string;
@@ -151,11 +249,24 @@ export interface EccStrings {
   cairoCenter: string;
   mapRegionAria: string;
   svgCanvasAria: string;
+  mapModeStreet: string;
+  mapModeFallback: string;
+  mapToggleFallback: string;
+  mapToggleStreet: string;
+  mapLocateMe: string;
+  mapGeoDenied: string;
+  mapRouteCompute: string;
+  mapRouteClear: string;
+  mapRouteDisclaimer: string;
   legendIncident: string;
   legendResponder: string;
   legendHospital: string;
   legendAed: string;
   legendAmbulance: string;
+  legendPharmacy: string;
+  legendBloodBank: string;
+  legendLab: string;
+  legendProvider: string;
   omittedGpsSuffix: string;
   drawerAria: string;
   inspectSmartEr: string;
@@ -186,6 +297,7 @@ export interface EccStrings {
   verifiedNo: string;
   callSign: string;
   opStatus: string;
+  // Responder Dispatch Panel
   dispatchAria: string;
   dispatchTitle: string;
   dispatchSubPre: string;
@@ -198,7 +310,6 @@ export interface EccStrings {
   selectedLabel: string;
   loadingDetail: string;
   colResponder: string;
-  colStatus: string;
   colTask: string;
   colEta: string;
   noAssignedResponders: string;
@@ -220,6 +331,160 @@ export interface EccStrings {
   assignSelectedBtn: string;
   unavailableStatusPre: string;
   unavailableStatusPost: string;
+  // Safety Disclaimers for Healthcare Portals
+  bloodSafetyDisclaimer: string;
+  pharmacySafetyDisclaimer: string;
+  labSafetyDisclaimer: string;
+  disasterDisclaimer: string;
+  smartErDisclaimer: string;
+  // Portal labels
+  submit: string;
+  cancel: string;
+  save: string;
+  approve: string;
+  reject: string;
+  confirm: string;
+  complete: string;
+  dispatch: string;
+  downloadFile: string;
+  uploadFile: string;
+  noData: string;
+  loadingLabel: string;
+}
+
+export const ENUM_LABELS: Record<AppLang, Record<string, string>> = {
+  en: {
+    CRITICAL: 'Critical',
+    HIGH: 'High',
+    STANDARD: 'Standard',
+    LOW: 'Low',
+    URGENT: 'Urgent',
+    ROUTINE: 'Routine',
+    STAT: 'STAT',
+    NEW: 'New',
+    SEARCHING: 'Searching Responders',
+    RESPONDER_ASSIGNED: 'Responder Assigned',
+    EMS_ASSIGNED: 'EMS Assigned',
+    AMBULANCE_ASSIGNED: 'Ambulance Assigned',
+    IN_TRANSIT: 'In Transit',
+    HOSPITAL_SELECTED: 'Hospital Selected',
+    AT_HOSPITAL: 'At Hospital',
+    RESOLVED: 'Resolved',
+    CANCELLED: 'Cancelled',
+    CARDIAC: 'Cardiac',
+    TRAUMA: 'Trauma',
+    ACCIDENT: 'Accident',
+    MEDICAL: 'Medical',
+    OTHER: 'Other',
+    PENDING: 'Pending',
+    APPROVED: 'Approved',
+    ALLOCATED: 'Allocated',
+    PARTIAL: 'Partial',
+    DISPATCHED: 'Dispatched',
+    FULFILLED: 'Fulfilled',
+    REJECTED: 'Rejected',
+    PLACED: 'Placed',
+    RX_PENDING: 'Rx Review Pending',
+    CONFIRMED: 'Confirmed',
+    DISPENSED: 'Dispensed',
+    COMPLETED: 'Completed',
+    BOOKED: 'Booked',
+    SAMPLE_COLLECTED: 'Sample Collected',
+    IN_PROGRESS: 'In Progress',
+    SCHEDULED: 'Scheduled',
+    ASSIGNED: 'Assigned',
+    PICKED_UP: 'Picked Up',
+    DELIVERED: 'Delivered',
+    FAILED: 'Failed',
+    AVAILABLE: 'Available',
+    EN_ROUTE: 'En Route',
+    ARRIVED: 'Arrived',
+    TRANSPORTING: 'Transporting',
+    SUBMITTED: 'Submitted',
+    INSPECTION_SCHEDULED: 'Inspection Scheduled',
+    APPROVED_STOCKED: 'Approved & Stocked',
+    EXPIRED_BLOCKED: 'Expired (Blocked)',
+    UNDER_REVIEW: 'Under Review',
+    READY_FOR_PICKUP: 'Ready for Pickup',
+    OFFERED: 'Offered',
+    SCREENING_PENDING: 'Screening Pending',
+    DEFERRED: 'Deferred',
+    RED: 'Red (Immediate)',
+    YELLOW: 'Yellow (Delayed)',
+    GREEN: 'Green (Minor)',
+    BLACK: 'Black (Expectant)',
+    ACTIVE_MISSION: 'Active Mission',
+    OFFLINE: 'Offline',
+  },
+  ar: {
+    CRITICAL: 'حرج',
+    HIGH: 'مرتفع',
+    STANDARD: 'قياسي',
+    LOW: 'منخفض',
+    URGENT: 'عاجل',
+    ROUTINE: 'روتيني',
+    STAT: 'فوري',
+    NEW: 'جديد',
+    SEARCHING: 'جارٍ البحث عن مستجيبين',
+    RESPONDER_ASSIGNED: 'تم تعيين مستجيب',
+    EMS_ASSIGNED: 'تم تعيين الإسعاف',
+    AMBULANCE_ASSIGNED: 'تم تخصيص سيارة إسعاف',
+    IN_TRANSIT: 'في الطريق',
+    HOSPITAL_SELECTED: 'تم اختيار المستشفى',
+    AT_HOSPITAL: 'في المستشفى',
+    RESOLVED: 'تمت المعالجة',
+    CANCELLED: 'ملغى',
+    CARDIAC: 'قلبي',
+    TRAUMA: 'إصابة بالغة',
+    ACCIDENT: 'حادث',
+    MEDICAL: 'طبي',
+    OTHER: 'أخرى',
+    PENDING: 'قيد الانتظار',
+    APPROVED: 'معتمد',
+    ALLOCATED: 'تم التخصيص',
+    PARTIAL: 'تخصيص جزئي',
+    DISPATCHED: 'تم الإرسال',
+    FULFILLED: 'مكتمل الصرف',
+    REJECTED: 'مرفوض',
+    PLACED: 'تم الطلب',
+    RX_PENDING: 'بانتظار مراجعة الوصفة',
+    CONFIRMED: 'مؤكد',
+    DISPENSED: 'تم الصرف',
+    COMPLETED: 'مكتمل',
+    BOOKED: 'محجوز',
+    SAMPLE_COLLECTED: 'تم سحب العينة',
+    IN_PROGRESS: 'قيد التحليل',
+    SCHEDULED: 'مجدول',
+    ASSIGNED: 'معيّن',
+    PICKED_UP: 'تم الاستلام',
+    DELIVERED: 'تم التسليم',
+    FAILED: 'فشل',
+    AVAILABLE: 'متاح',
+    EN_ROUTE: 'في الطريق',
+    ARRIVED: 'وصل',
+    TRANSPORTING: 'ينقل المريض',
+    SUBMITTED: 'مُقدَّم',
+    INSPECTION_SCHEDULED: 'مجدول للفحص',
+    APPROVED_STOCKED: 'معتمد ومخزّن',
+    EXPIRED_BLOCKED: 'منتهي الصلاحية (محظور)',
+    UNDER_REVIEW: 'قيد المراجعة',
+    READY_FOR_PICKUP: 'جاهز للاستلام',
+    OFFERED: 'معروض',
+    SCREENING_PENDING: 'بانتظار الفحص',
+    DEFERRED: 'مؤجل',
+    RED: 'أحمر (فوري)',
+    YELLOW: 'أصفر (مؤجل)',
+    GREEN: 'أخضر (طفيف)',
+    BLACK: 'أسود (حرج للغاية)',
+    ACTIVE_MISSION: 'مهمة نشطة',
+    OFFLINE: 'غير متصل',
+  },
+};
+
+export function translateEnum(lang: AppLang, code: unknown): string {
+  const key = String(code ?? '').trim().toUpperCase();
+  if (!key) return '—';
+  return ENUM_LABELS[lang][key] ?? String(code);
 }
 
 export const ECC_I18N: Record<AppLang, EccStrings> = {
@@ -227,6 +492,7 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     langGroupAria: 'Language switcher',
     langEn: 'EN',
     langAr: 'العربية',
+    skipToMain: 'Skip to main content',
     heroBadge: 'SMART AID • ECC v2.1',
     heroBrandName: 'Smart Aid',
     heroBrandTeam: 'Team FirstLine • Connected Healthcare',
@@ -235,7 +501,7 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     heroCopy:
       'Unified command center bridging real-time citizen SOS dispatches, Smart ER multi-factor hospital routing, and 9 connected medical portals.',
     pillar1Title: 'Live Mobile-to-ECC Telemetry',
-    pillar1Sub: '5-second real-time queue synchronization with APK dispatches',
+    pillar1Sub: 'Real-time STOMP WebSocket sync & REST fallback with APK dispatches',
     pillar2Title: 'Smart ER Multi-Factor Scoring',
     pillar2Sub: 'Travel time, hospital capability, specialty & live congestion',
     pillar3Title: '9-Role Connected Care Network',
@@ -266,38 +532,78 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     roleUser: 'Citizen',
     sidebarTitle: 'SMART AID',
     sidebarSub: 'Command Center v2.1',
+    menuToggleAria: 'Toggle navigation menu',
     liveSync: 'LIVE SYNC • 5s',
     syncPaused: 'SYNC PAUSED',
+    stompLive: 'STOMP LIVE • WS',
+    stompReconnecting: 'WS RECONNECTING…',
+    stompOffline: 'WS DISCONNECTED • POLL',
     on: 'ON',
     off: 'OFF',
     opsSection: 'OPERATIONS',
+    portalsSection: 'CARE PORTALS',
     govSection: 'GOVERNANCE & INSIGHTS',
     navOverview: 'Live Command & SOS',
+    navCitizen: 'Citizen Portal',
+    navVolunteer: 'Volunteer Field',
+    navEms: 'EMS Dispatch',
     navMap: 'Spatial Map',
-    navHospitals: 'Hospitals & Handovers',
-    navPharmacy: 'Pharmacy & Delivery',
-    navBloodBank: 'Smart Blood Bank',
+    navDisaster: 'Disaster & Triage',
+    navHospitals: 'Hospital Portal',
+    navDoctor: 'Doctor Portal',
+    navPharmacy: 'Pharmacy Portal',
+    navBloodBank: 'Blood Bank Portal',
+    navLab: 'Laboratory Portal',
     navProviders: 'Labs & Care Services',
-    navAdmin: 'Users, Vols & Audit',
+    navAdmin: 'Admin & Verification',
     navAnalytics: 'Smart ER Analytics',
+    navNotifications: 'Notifications',
     lastSyncLabel: 'Last sync:',
     signOut: 'Sign Out',
     headerEyebrow: 'SMART AID ECC',
     demoChip: 'DEMO • LOCAL_SANDBOX',
     pageTitles: {
       overview: 'Emergency Operations Center — Live Incident Feed',
-      map: 'Interactive Spatial Operations Map (Cairo Sandbox)',
-      hospitals: 'Hospital Capacity & EMS Medical Handovers',
-      pharmacy: 'Smart Pharmacy Orders & Medical Delivery',
-      bloodbank: 'Smart Blood Bank Stock & Urgent Requests',
+      citizen: 'Citizen SOS & Connected Healthcare Portal',
+      volunteer: 'Volunteer First-Responder Field Console',
+      ems: 'EMS Operations — Live Dispatch, Fleet & Handovers',
+      map: 'Interactive Street-Level Operations Map',
+      disaster: 'Mass-Casualty Disaster Mode & START Triage',
+      hospitals: 'Hospital ER Portal — Incoming Cases & Capacity',
+      doctor: 'Medical Doctor Portal — Duty, Cases & Consultations',
+      pharmacy: 'Smart Pharmacy Portal — Catalog, Rx & Donations',
+      bloodbank: 'Smart Blood Bank Portal — Stock, Triage & Donors',
+      laboratory: 'Smart Laboratory Portal — Tests, Queue & Reports',
       providers: 'Diagnostic Labs & Medical Services',
-      admin: 'System Administration, Volunteers & Security Audit',
+      admin: 'System Administration, Org Verification & Audit',
       analytics: 'Smart ER Research Benchmark & Analytics',
+      notifications: 'Unified Notification Center & Preferences',
     },
     pageSubtitle:
       'All requests submitted from the Smart Aid Mobile APK synchronize directly with this operational console.',
     refreshNow: 'Refresh Now',
     dismissAria: 'Dismiss notification',
+    backendOfflineBanner: 'Backend offline: Spring Boot API is unreachable. All database records remain safe in PostgreSQL; retrying sync.',
+    sessionExpiredBanner: 'Your session has expired. Please sign in again to continue.',
+    accessDeniedBanner: 'Access restricted: your current role does not permit viewing that portal.',
+    retrySync: 'Retry Sync',
+    notifBellAria: 'Open notifications drawer',
+    notifTitle: 'Notifications',
+    notifUnreadOnly: 'Unread only',
+    notifAllCategories: 'All Categories',
+    notifMarkAllRead: 'Mark all read',
+    notifEmpty: 'No notifications in this view.',
+    notifOpenTarget: 'Open',
+    notifMarkRead: 'Mark read',
+    notifSoundOn: 'Alert Chime: ON',
+    notifSoundOff: 'Alert Chime: MUTED',
+    notifBrowserAsk: 'Enable Browser Alerts',
+    notifBrowserGranted: 'Browser Alerts Enabled',
+    notifBrowserDenied: 'Browser Alerts Blocked',
+    notifPrefsTitle: 'Alert & Channel Preferences',
+    notifSavePrefs: 'Save Preferences',
+    sosLiveAlertTitle: 'LIVE EMERGENCY ALERT',
+    sosViewIncident: 'Open Case',
     kpiActiveSos: 'Active SOS Incidents',
     kpiCriticalPriority: 'Critical Priority:',
     kpiHospitals: 'Verified Hospitals',
@@ -315,11 +621,57 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     btnSmartEr: 'Smart ER',
     btnResponders: 'Responders',
     btnAssignEms: 'Assign EMS',
+    btnDetails: 'Details & Fleet',
     smartErPanelTitle: 'Smart ER Multi-Factor Hospital Recommendations — Incident',
     close: 'Close',
     fleetTitle: 'Ambulance Fleet Telemetry & AED Units',
     fleetSub: 'Registered emergency response units synchronized across the platform.',
     noAmbulancesMsg: 'No ambulance units loaded.',
+    colIncidentId: 'Incident ID',
+    colType: 'Type',
+    colPriority: 'Priority',
+    colStatus: 'Status',
+    colCoords: 'Coordinates',
+    colCreated: 'Created',
+    colActions: 'Actions',
+    colCallSign: 'Call Sign',
+    colOpStatus: 'Operational Status',
+    colLocation: 'Location',
+    colHospital: 'Hospital',
+    colLastVerified: 'Last Verified',
+    colCongestionPresets: 'Congestion Gauge & Presets',
+    colAction: 'Action',
+    colIncident: 'Incident',
+    colTriageSummary: 'Triage Summary',
+    colVitalSigns: 'Vital Signs',
+    colInterventions: 'Interventions',
+    colOrderId: 'Order ID',
+    colMedicine: 'Medicine',
+    colPatient: 'Patient',
+    colQty: 'Qty',
+    colFulfillment: 'Fulfillment',
+    colAddress: 'Address',
+    colTrackingCode: 'Tracking Code',
+    colCourier: 'Courier',
+    colEtaCol: 'ETA',
+    colDestination: 'Destination',
+    colBloodGroup: 'Blood Group',
+    colUnits: 'Units',
+    colUrgency: 'Urgency',
+    colAppointmentId: 'Appointment',
+    colScheduled: 'Scheduled',
+    colResultSummary: 'Result Summary',
+    colBookingId: 'Booking ID',
+    colComplaint: 'Chief Complaint',
+    colName: 'Name',
+    colEmail: 'Email',
+    colAssignedRoles: 'Assigned Roles',
+    colResponderName: 'Responder',
+    colVerified: 'Verified',
+    colAvailability: 'Availability',
+    colEntity: 'Entity',
+    colTimestamp: 'Timestamp',
+    colTraceId: 'Trace ID',
     hospTitle: 'Real-Time Hospital Capacity & Congestion Control',
     hospSub: 'Authorized Hospital Staff, EMS, and Admin updates refresh Smart ER scoring immediately.',
     verified: 'VERIFIED',
@@ -354,7 +706,7 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     adaptersLabel: 'Adapters',
     noAdaptersMsg: 'No sandbox adapter status entries loaded yet.',
     mapTitle: 'Live Spatial Operations Map (RBAC-Scoped Feed)',
-    mapSubPrefix: 'Self-contained Cairo coordinate projection consuming',
+    mapSubPrefix: 'Street-level OpenStreetMap & fallback Cairo projection consuming',
     mapScopeLabel: 'Scope:',
     mapUpdatedLabel: 'Updated',
     syncMap: 'Sync Map Feed',
@@ -373,6 +725,11 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     layerHospitals: 'Hospitals',
     layerAeds: 'AEDs',
     layerAmbulances: 'Ambulances',
+    layerPharmacies: 'Pharmacies',
+    layerBloodBanks: 'Blood Banks',
+    layerLabs: 'Labs',
+    layerProviders: 'Doctors',
+    layerRoutes: 'Routes',
     toolbarAria: 'Map Viewport Controls',
     zoomInAria: 'Zoom in',
     zoomOutAria: 'Zoom out',
@@ -380,11 +737,24 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     cairoCenter: 'Cairo',
     mapRegionAria: 'Interactive Spatial Map Canvas',
     svgCanvasAria: 'Interactive Smart Aid Cairo Spatial Map',
+    mapModeStreet: 'OpenStreetMap Street View',
+    mapModeFallback: 'Offline Coordinate Fallback',
+    mapToggleFallback: 'Fallback Vector',
+    mapToggleStreet: 'Street Map',
+    mapLocateMe: 'My Location',
+    mapGeoDenied: 'Location permission denied or unavailable in this browser.',
+    mapRouteCompute: 'Estimate Route',
+    mapRouteClear: 'Clear Route',
+    mapRouteDisclaimer: 'Estimated prototype route only; no live traffic telemetry or guaranteed ETA.',
     legendIncident: 'Incident (Diamond)',
     legendResponder: 'Responder (Circle)',
     legendHospital: 'Hospital (Cross)',
     legendAed: 'AED (Triangle)',
     legendAmbulance: 'Ambulance (Hexagon)',
+    legendPharmacy: 'Pharmacy',
+    legendBloodBank: 'Blood Bank',
+    legendLab: 'Laboratory',
+    legendProvider: 'Doctor / Clinic',
     omittedGpsSuffix: 'unit(s) without GPS omitted',
     drawerAria: 'Selected Map Marker Details',
     inspectSmartEr: 'Inspect Smart ER',
@@ -427,7 +797,6 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     selectedLabel: 'selected',
     loadingDetail: 'Loading incident detail and Smart Dispatch candidates…',
     colResponder: 'Responder',
-    colStatus: 'Status',
     colTask: 'Task',
     colEta: 'ETA',
     noAssignedResponders: 'No field responders assigned to this incident yet.',
@@ -449,11 +818,34 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     assignSelectedBtn: 'Assign Selected Responders',
     unavailableStatusPre: 'Incident is in status',
     unavailableStatusPost: 'and cannot accept new responder assignments.',
+    bloodSafetyDisclaimer:
+      'Preliminary ABO/Rh compatibility estimate only. Formal crossmatch, infectious disease screening, and donor clearance remain with licensed blood-bank clinicians.',
+    pharmacySafetyDisclaimer:
+      'Pharmacy governance: no expired or unsealed medicine donations, no peer-to-peer prescription sharing, and mandatory pharmacist verification for Rx items.',
+    labSafetyDisclaimer:
+      'Non-diagnostic laboratory report display for coordination only. Clinician review is required for medical interpretation.',
+    disasterDisclaimer:
+      'Prototype mass-casualty coordination & START triage board only; does not replace civil defense or official emergency authorities (123 / 911).',
+    smartErDisclaimer:
+      'Smart ER is a multi-factor decision-support prototype only; final clinical destination decisions rest with EMS and receiving clinicians.',
+    submit: 'Submit',
+    cancel: 'Cancel',
+    save: 'Save',
+    approve: 'Approve',
+    reject: 'Reject',
+    confirm: 'Confirm',
+    complete: 'Complete',
+    dispatch: 'Dispatch',
+    downloadFile: 'Download File',
+    uploadFile: 'Upload Result File',
+    noData: 'No records available.',
+    loadingLabel: 'Loading…',
   },
   ar: {
     langGroupAria: 'مبدّل اللغة',
     langEn: 'EN',
     langAr: 'العربية',
+    skipToMain: 'تخطي إلى المحتوى الرئيسي',
     heroBadge: 'SMART AID • مركز القيادة v2.1',
     heroBrandName: 'Smart Aid',
     heroBrandTeam: 'فريق FirstLine • الرعاية الصحية المتصلة',
@@ -462,7 +854,7 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     heroCopy:
       'مركز قيادة موحّد يربط بلاغات الاستغاثة الفورية، والتوجيه الذكي للمستشفيات متعدد العوامل، و9 بوابات طبية متصلة.',
     pillar1Title: 'قياس فوري بين التطبيق ومركز القيادة',
-    pillar1Sub: 'مزامنة لحظية كل 5 ثوانٍ مع بلاغات تطبيق الهاتف',
+    pillar1Sub: 'مزامنة فورية عبر STOMP WebSocket مع احتياطي REST لبلاغات الهاتف',
     pillar2Title: 'تقييم Smart ER متعدد العوامل',
     pillar2Sub: 'زمن الوصول، جاهزية المستشفى، التخصص والازدحام اللحظي',
     pillar3Title: 'شبكة رعاية متصلة بـ 9 أدوار',
@@ -492,37 +884,77 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     roleUser: 'المواطن',
     sidebarTitle: 'SMART AID',
     sidebarSub: 'مركز القيادة v2.1',
+    menuToggleAria: 'فتح أو إغلاق قائمة التنقل',
     liveSync: 'مزامنة مباشرة • 5ث',
     syncPaused: 'المزامنة متوقفة',
+    stompLive: 'اتصال مباشر • WS',
+    stompReconnecting: 'إعادة الاتصال الفوري…',
+    stompOffline: 'WS منقطع • تحديث احتياطي',
     on: 'مفعّل',
     off: 'متوقف',
     opsSection: 'العمليات',
+    portalsSection: 'البوابات الطبية',
     govSection: 'الحوكمة والتحليلات',
     navOverview: 'القيادة المباشرة والاستغاثة',
+    navCitizen: 'بوابة المواطن',
+    navVolunteer: 'المتطوع الميداني',
+    navEms: 'عمليات الإسعاف',
     navMap: 'الخريطة المكانية',
-    navHospitals: 'المستشفيات والتسليم الطبي',
-    navPharmacy: 'الصيدلية والتوصيل',
-    navBloodBank: 'بنك الدم الذكي',
+    navDisaster: 'وضع الكوارث والفرز',
+    navHospitals: 'بوابة المستشفى',
+    navDoctor: 'بوابة الطبيب',
+    navPharmacy: 'بوابة الصيدلية',
+    navBloodBank: 'بوابة بنك الدم',
+    navLab: 'بوابة المعمل',
     navProviders: 'المعامل والخدمات الطبية',
-    navAdmin: 'المستخدمون والمتطوعون والتدقيق',
+    navAdmin: 'الإدارة واعتماد المنشآت',
     navAnalytics: 'تحليلات الطوارئ الذكية',
+    navNotifications: 'الإشعارات',
     lastSyncLabel: 'آخر مزامنة:',
     signOut: 'تسجيل الخروج',
     headerEyebrow: 'SMART AID • مركز القيادة',
     demoChip: 'تجريبي • بيئة محلية (LOCAL_SANDBOX)',
     pageTitles: {
       overview: 'مركز عمليات الطوارئ — تدفق البلاغات المباشر',
-      map: 'الخريطة المكانية التفاعلية للعمليات (بيئة القاهرة التجريبية)',
-      hospitals: 'سعة المستشفيات والتسليم الطبي للإسعاف',
-      pharmacy: 'طلبات الصيدلية الذكية والتوصيل الطبي',
-      bloodbank: 'مخزون بنك الدم الذكي والطلبات العاجلة',
+      citizen: 'بوابة المواطن — الاستغاثة والرعاية الصحية المتصلة',
+      volunteer: 'لوحة المتطوع الميداني — المهام القريبة والاستجابة',
+      ems: 'عمليات الإسعاف — التوجيه المباشر والأسطول والتسليم',
+      map: 'الخريطة المكانية التفاعلية على مستوى الشوارع',
+      disaster: 'وضع الكوارث الجماعية وفرز START الميداني',
+      hospitals: 'بوابة المستشفى — الحالات الواردة وسعة الطوارئ',
+      doctor: 'بوابة الطبيب — المناوبة والحالات والمواعيد',
+      pharmacy: 'بوابة الصيدلية الذكية — الدليل والوصفات والتبرعات',
+      bloodbank: 'بوابة بنك الدم الذكي — المخزون والطلبات والمتبرعون',
+      laboratory: 'بوابة معمل التحاليل — الفحوصات والنتائج والتقارير',
       providers: 'معامل التحاليل والخدمات الطبية',
-      admin: 'إدارة النظام والمتطوعين وسجل التدقيق الأمني',
+      admin: 'إدارة النظام واعتماد المنشآت وسجل التدقيق',
       analytics: 'مقارنات الأبحاث وتحليلات Smart ER',
+      notifications: 'مركز الإشعارات الموحّد وتفضيلات التنبيه',
     },
     pageSubtitle: 'تتزامن جميع الطلبات المرسلة من تطبيق Smart Aid مباشرة مع لوحة العمليات هذه.',
     refreshNow: 'تحديث الآن',
     dismissAria: 'إغلاق الإشعار',
+    backendOfflineBanner: 'الخادم غير متصل: خادم Spring Boot غير متاح. جميع سجلات قاعدة البيانات محفوظة بأمان في PostgreSQL؛ جارٍ إعادة المحاولة.',
+    sessionExpiredBanner: 'انتهت صلاحية الجلسة. يرجى تسجيل الدخول مرة أخرى للمتابعة.',
+    accessDeniedBanner: 'الوصول مقيّد: دورك الحالي لا يسمح بعرض هذه البوابة.',
+    retrySync: 'إعادة المزامنة',
+    notifBellAria: 'فتح درج الإشعارات',
+    notifTitle: 'الإشعارات',
+    notifUnreadOnly: 'غير المقروءة فقط',
+    notifAllCategories: 'كل التصنيفات',
+    notifMarkAllRead: 'تحديد الكل كمقروء',
+    notifEmpty: 'لا توجد إشعارات في هذا العرض.',
+    notifOpenTarget: 'فتح',
+    notifMarkRead: 'تحديد كمقروء',
+    notifSoundOn: 'نغمة التنبيه: مفعّلة',
+    notifSoundOff: 'نغمة التنبيه: مكتومة',
+    notifBrowserAsk: 'تفعيل تنبيهات المتصفح',
+    notifBrowserGranted: 'تنبيهات المتصفح مفعّلة',
+    notifBrowserDenied: 'تنبيهات المتصفح محظورة',
+    notifPrefsTitle: 'تفضيلات التنبيهات والقنوات',
+    notifSavePrefs: 'حفظ التفضيلات',
+    sosLiveAlertTitle: 'تنبيه استغاثة طارئ مباشر',
+    sosViewIncident: 'فتح الحالة',
     kpiActiveSos: 'بلاغات الاستغاثة النشطة',
     kpiCriticalPriority: 'أولوية حرجة:',
     kpiHospitals: 'المستشفيات المعتمدة',
@@ -539,11 +971,57 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     btnSmartEr: 'توصية Smart ER',
     btnResponders: 'المستجيبون',
     btnAssignEms: 'تعيين الإسعاف',
+    btnDetails: 'التفاصيل والأسطول',
     smartErPanelTitle: 'توصيات Smart ER متعددة العوامل للمستشفيات — بلاغ',
     close: 'إغلاق',
     fleetTitle: 'قياس أسطول الإسعاف وأجهزة AED',
     fleetSub: 'وحدات الاستجابة المسجلة والمتزامنة عبر المنصة.',
     noAmbulancesMsg: 'لا توجد وحدات إسعاف محمّلة.',
+    colIncidentId: 'معرّف البلاغ',
+    colType: 'النوع',
+    colPriority: 'الأولوية',
+    colStatus: 'الحالة',
+    colCoords: 'الإحداثيات',
+    colCreated: 'وقت الإنشاء',
+    colActions: 'الإجراءات',
+    colCallSign: 'رمز النداء',
+    colOpStatus: 'الحالة التشغيلية',
+    colLocation: 'الموقع',
+    colHospital: 'المستشفى',
+    colLastVerified: 'آخر تحقق',
+    colCongestionPresets: 'مقياس الازدحام والضبط السريع',
+    colAction: 'الإجراء',
+    colIncident: 'البلاغ',
+    colTriageSummary: 'ملخص الفرز',
+    colVitalSigns: 'العلامات الحيوية',
+    colInterventions: 'التدخلات',
+    colOrderId: 'معرّف الطلب',
+    colMedicine: 'الدواء',
+    colPatient: 'المريض',
+    colQty: 'الكمية',
+    colFulfillment: 'طريقة التسليم',
+    colAddress: 'العنوان',
+    colTrackingCode: 'رمز التتبع',
+    colCourier: 'المندوب',
+    colEtaCol: 'الوقت المتوقع',
+    colDestination: 'الوجهة',
+    colBloodGroup: 'فصيلة الدم',
+    colUnits: 'الوحدات',
+    colUrgency: 'الاستعجال',
+    colAppointmentId: 'الموعد',
+    colScheduled: 'الموعد المجدول',
+    colResultSummary: 'ملخص النتيجة',
+    colBookingId: 'معرّف الحجز',
+    colComplaint: 'الشكوى الرئيسية',
+    colName: 'الاسم',
+    colEmail: 'البريد الإلكتروني',
+    colAssignedRoles: 'الأدوار المعينة',
+    colResponderName: 'المستجيب',
+    colVerified: 'الاعتماد',
+    colAvailability: 'التوفر',
+    colEntity: 'الكيان',
+    colTimestamp: 'الطابع الزمني',
+    colTraceId: 'معرّف التتبع',
     hospTitle: 'التحكم الفوري في سعة وازدحام المستشفيات',
     hospSub: 'تحديثات طاقم المستشفى والإسعاف والإدارة تحدّث ترتيب Smart ER فوراً.',
     verified: 'معتمد',
@@ -577,7 +1055,7 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     adaptersLabel: 'محوّلات',
     noAdaptersMsg: 'لم يتم تحميل حالات المحوّلات بعد.',
     mapTitle: 'الخريطة المكانية المباشرة للعمليات (حسب الصلاحيات)',
-    mapSubPrefix: 'إسقاط إحداثيات القاهرة الذاتي عبر',
+    mapSubPrefix: 'خريطة OpenStreetMap على مستوى الشوارع وإسقاط القاهرة الاحتياطي عبر',
     mapScopeLabel: 'النطاق:',
     mapUpdatedLabel: 'تحديث',
     syncMap: 'مزامنة الخريطة',
@@ -596,6 +1074,11 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     layerHospitals: 'المستشفيات',
     layerAeds: 'أجهزة الصدمات',
     layerAmbulances: 'الإسعاف',
+    layerPharmacies: 'الصيدليات',
+    layerBloodBanks: 'بنوك الدم',
+    layerLabs: 'المعامل',
+    layerProviders: 'الأطباء',
+    layerRoutes: 'المسارات',
     toolbarAria: 'أدوات التحكم في عرض الخريطة',
     zoomInAria: 'تكبير',
     zoomOutAria: 'تصغير',
@@ -603,11 +1086,24 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     cairoCenter: 'القاهرة',
     mapRegionAria: 'لوحة الخريطة المكانية التفاعلية',
     svgCanvasAria: 'خريطة Smart Aid المكانية التفاعلية للقاهرة',
+    mapModeStreet: 'خريطة شوارع OpenStreetMap',
+    mapModeFallback: 'إسقاط الإحداثيات الاحتياطي',
+    mapToggleFallback: 'العرض الاحتياطي',
+    mapToggleStreet: 'خريطة الشوارع',
+    mapLocateMe: 'موقعي الحالي',
+    mapGeoDenied: 'تم رفض إذن الموقع أو تعذر تحديده في المتصفح.',
+    mapRouteCompute: 'تقدير المسار',
+    mapRouteClear: 'مسح المسار',
+    mapRouteDisclaimer: 'مسار تقديري للنموذج الأولي فقط؛ لا يتضمن حركة مرور لحظية أو ضمان وقت وصول.',
     legendIncident: 'بلاغ (معيّن)',
     legendResponder: 'مستجيب (دائرة)',
     legendHospital: 'مستشفى (صليب)',
     legendAed: 'جهاز صدمات (مثلث)',
     legendAmbulance: 'إسعاف (سداسي)',
+    legendPharmacy: 'صيدلية',
+    legendBloodBank: 'بنك دم',
+    legendLab: 'معمل تحاليل',
+    legendProvider: 'طبيب / عيادة',
     omittedGpsSuffix: 'وحدة بدون إحداثيات GPS مستبعدة',
     drawerAria: 'تفاصيل العنصر المحدد على الخريطة',
     inspectSmartEr: 'فحص Smart ER',
@@ -650,7 +1146,6 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     selectedLabel: 'محدد',
     loadingDetail: 'جارٍ تحميل تفاصيل البلاغ والمرشحين…',
     colResponder: 'المستجيب',
-    colStatus: 'الحالة',
     colTask: 'المهمة',
     colEta: 'الوقت المتوقع',
     noAssignedResponders: 'لم يتم تعيين مستجيبين ميدانيين لهذا البلاغ بعد.',
@@ -672,5 +1167,27 @@ export const ECC_I18N: Record<AppLang, EccStrings> = {
     assignSelectedBtn: 'تعيين المستجيبين المحددين',
     unavailableStatusPre: 'البلاغ في حالة',
     unavailableStatusPost: 'ولا يمكنه قبول تعيينات جديدة.',
+    bloodSafetyDisclaimer:
+      'تقدير مبدئي لتوافق فصائل ABO/Rh فقط. يظل فحص التطابق الرسمي وفحص الأمراض المعدية واعتماد المتبرع مسؤولية أطباء بنك الدم المرخصين.',
+    pharmacySafetyDisclaimer:
+      'حوكمة الصيدلية: يُحظر قبول الأدوية منتهية الصلاحية أو المفتوحة، ويُمنع التداول المباشر لأدوية الوصفات بين الأفراد، مع إلزامية مراجعة الصيدلي.',
+    labSafetyDisclaimer:
+      'عرض نتائج مخبرية غير تشخيصي للتنسيق الأولي فقط. تجب مراجعة الطبيب المختص للتفسير السريري.',
+    disasterDisclaimer:
+      'لوحة تنسيق الكوارث وفرز START الأولي للنموذج التجريبي فقط؛ ولا تغني عن الدفاع المدني أو أرقام الطوارئ الرسمية (123 / 911).',
+    smartErDisclaimer:
+      'نظام Smart ER لدعم القرار فقط؛ القرار النهائي لوجهة المريض يظل بيد فريق الإسعاف والأطباء المستقبلين.',
+    submit: 'إرسال',
+    cancel: 'إلغاء',
+    save: 'حفظ',
+    approve: 'اعتماد',
+    reject: 'رفض',
+    confirm: 'تأكيد',
+    complete: 'إكمال',
+    dispatch: 'إرسال',
+    downloadFile: 'تنزيل الملف',
+    uploadFile: 'رفع ملف النتيجة',
+    noData: 'لا توجد سجلات متاحة.',
+    loadingLabel: 'جارٍ التحميل…',
   },
 };

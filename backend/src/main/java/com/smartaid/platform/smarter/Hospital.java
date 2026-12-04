@@ -18,6 +18,10 @@ public class Hospital {
     private double longitude;
     private boolean verified;
     @Column(name = "estimated_congestion") private Integer estimatedCongestion;
+    @Column(name = "er_beds_available") private Integer erBedsAvailable;
+    @Column(name = "icu_beds_available") private Integer icuBedsAvailable;
+    @Column(name = "total_er_beds") private Integer totalErBeds;
+    @Column(name = "total_icu_beds") private Integer totalIcuBeds;
     @Column(name = "updated_at") private Instant updatedAt;
     public Hospital() { this.updatedAt = Instant.now(); }
     public Hospital(String name, double latitude, double longitude, boolean verified, Integer estimatedCongestion) {
@@ -40,6 +44,14 @@ public class Hospital {
     public void setVerified(boolean verified) { this.verified = verified; }
     public Integer getEstimatedCongestion() { return estimatedCongestion; }
     public void setEstimatedCongestion(Integer estimatedCongestion) { this.estimatedCongestion = estimatedCongestion; }
+    public Integer getErBedsAvailable() { return erBedsAvailable; }
+    public void setErBedsAvailable(Integer erBedsAvailable) { this.erBedsAvailable = erBedsAvailable; }
+    public Integer getIcuBedsAvailable() { return icuBedsAvailable; }
+    public void setIcuBedsAvailable(Integer icuBedsAvailable) { this.icuBedsAvailable = icuBedsAvailable; }
+    public Integer getTotalErBeds() { return totalErBeds; }
+    public void setTotalErBeds(Integer totalErBeds) { this.totalErBeds = totalErBeds; }
+    public Integer getTotalIcuBeds() { return totalIcuBeds; }
+    public void setTotalIcuBeds(Integer totalIcuBeds) { this.totalIcuBeds = totalIcuBeds; }
     public Instant getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

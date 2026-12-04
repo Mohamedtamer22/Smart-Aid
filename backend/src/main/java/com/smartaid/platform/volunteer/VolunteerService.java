@@ -3,6 +3,7 @@ package com.smartaid.platform.volunteer;
 import com.smartaid.platform.audit.AuditService;
 import com.smartaid.platform.config.DispatchProperties;
 import com.smartaid.platform.exception.ApiException;
+import com.smartaid.platform.incident.EmergencyNotificationService;
 import com.smartaid.platform.incident.Incident;
 import com.smartaid.platform.incident.IncidentRepository;
 import com.smartaid.platform.incident.IncidentService;
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,10 +29,19 @@ public class VolunteerService {
     private final IncidentService incidentService;
     private final AuditService audit;
     private final DispatchProperties dispatchProperties;
+    private final EmergencyNotificationService emergencyNotifications;
 
     public VolunteerService(VolunteerProfileRepository profiles, VolunteerCertificationRepository certifications,
             VolunteerSkillRepository skills, EmergencyResponseRepository responses, IncidentRepository incidents,
             IncidentService incidentService, AuditService audit, DispatchProperties dispatchProperties) {
+        this(profiles, certifications, skills, responses, incidents, incidentService, audit, dispatchProperties, null);
+    }
+
+    @Autowired
+    public VolunteerService(VolunteerProfileRepository profiles, VolunteerCertificationRepository certifications,
+            VolunteerSkillRepository skills, EmergencyResponseRepository responses, IncidentRepository incidents,
+            IncidentService incidentService, AuditService audit, DispatchProperties dispatchProperties,
+            EmergencyNotificationService emergencyNotifications) {
         this.profiles = profiles;
         this.certifications = certifications;
         this.skills = skills;
@@ -39,6 +50,7 @@ public class VolunteerService {
         this.incidentService = incidentService;
         this.audit = audit;
         this.dispatchProperties = dispatchProperties;
+        this.emergencyNotifications = emergencyNotifications;
     }
 
     @Transactional
@@ -129,6 +141,11 @@ public class VolunteerService {
         EmergencyResponse response = responses.save(new EmergencyResponse(incidentId, userId, eta, taskType, "Multi-responder task: " + taskType));
         if (incident.getStatus() == IncidentStatus.SEARCHING) {
             incidentService.assignResponder(incident, userId);
+        } else {
+            incidentService.broadcastUpdate(incident);
+        }
+        if (emergencyNotifications != null) {
+            emergencyNotifications.notifyVolunteerAccepted(incident, userId, List.of(userId));
         }
         audit.record(userId, "EMERGENCY_RESPONSE_ACCEPTED", "EMERGENCY_RESPONSE", response.getId());
         return toMission(response);
@@ -149,7 +166,16 @@ public class VolunteerService {
         }
         response.moveTo(nextStatus);
         audit.record(userId, "VOLUNTEER_MISSION_" + nextStatus.name(), "EMERGENCY_RESPONSE", response.getId());
-        incidents.findById(response.getIncidentId()).ifPresent(incidentService::broadcastUpdate);
+        incidents.findById(response.getIncidentId()).ifPresent(inc -> {
+            incidentService.broadcastUpdate(inc);
+            if (emergencyNotifications != null) {
+                if (nextStatus == MissionStatus.ARRIVED) {
+                    emergencyNotifications.notifyVolunteerArrived(inc, userId);
+                } else if (nextStatus == MissionStatus.COMPLETED || nextStatus == MissionStatus.CANCELLED) {
+                    emergencyNotifications.notifyVolunteerCompleted(inc, userId, nextStatus);
+                }
+            }
+        });
         return toMission(response);
     }
 

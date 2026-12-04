@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -43,6 +44,18 @@ public class MedicalProvider {
     @Column(name = "telemedicine_enabled", nullable = false)
     private boolean telemedicineEnabled;
 
+    @Column(name = "owner_user_id")
+    private UUID ownerUserId;
+
+    @Column(name = "on_duty", nullable = false)
+    private boolean onDuty = true;
+
+    @Column(name = "consultation_fee", precision = 10, scale = 2)
+    private BigDecimal consultationFee;
+
+    @Column(length = 1000)
+    private String bio;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -74,7 +87,17 @@ public class MedicalProvider {
     public double getLongitude() { return longitude; }
     public String getPhone() { return phone; }
     public boolean isVerified() { return verified; }
+    public void setVerified(boolean verified) { this.verified = verified; this.updatedAt = Instant.now(); }
     public boolean isTelemedicineEnabled() { return telemedicineEnabled; }
+    public void setTelemedicineEnabled(boolean telemedicineEnabled) { this.telemedicineEnabled = telemedicineEnabled; this.updatedAt = Instant.now(); }
+    public UUID getOwnerUserId() { return ownerUserId; }
+    public void setOwnerUserId(UUID ownerUserId) { this.ownerUserId = ownerUserId; }
+    public boolean isOnDuty() { return onDuty; }
+    public void setOnDuty(boolean onDuty) { this.onDuty = onDuty; this.updatedAt = Instant.now(); }
+    public BigDecimal getConsultationFee() { return consultationFee; }
+    public void setConsultationFee(BigDecimal consultationFee) { this.consultationFee = consultationFee; }
+    public String getBio() { return bio; }
+    public void setBio(String bio) { this.bio = bio; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

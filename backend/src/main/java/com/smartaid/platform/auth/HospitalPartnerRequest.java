@@ -34,6 +34,21 @@ public class HospitalPartnerRequest {
     @Column(nullable = false)
     private String status = "PENDING";
 
+    @Column(name = "hospital_id")
+    private UUID hospitalId;
+
+    @Column(name = "reviewed_by")
+    private UUID reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    @Column(name = "review_notes", length = 500)
+    private String reviewNotes;
+
+    private Double latitude;
+    private Double longitude;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -59,9 +74,24 @@ public class HospitalPartnerRequest {
         updatedAt = Instant.now();
     }
 
+    public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getOrganizationName() { return organizationName; }
     public String getRegistrationNumber() { return registrationNumber; }
     public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+    public UUID getHospitalId() { return hospitalId; }
+    public void setHospitalId(UUID hospitalId) { this.hospitalId = hospitalId; }
+    public UUID getReviewedBy() { return reviewedBy; }
+    public void setReviewedBy(UUID reviewedBy) { this.reviewedBy = reviewedBy; }
+    public Instant getReviewedAt() { return reviewedAt; }
+    public void setReviewedAt(Instant reviewedAt) { this.reviewedAt = reviewedAt; }
+    public String getReviewNotes() { return reviewNotes; }
+    public void setReviewNotes(String reviewNotes) { this.reviewNotes = reviewNotes; }
+    public Double getLatitude() { return latitude; }
+    public void setLatitude(Double latitude) { this.latitude = latitude; }
+    public Double getLongitude() { return longitude; }
+    public void setLongitude(Double longitude) { this.longitude = longitude; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
 }

@@ -81,4 +81,20 @@ public class AdminController {
     public List<AdminDtos.AuditLogEntry> listAuditLogs() {
         return admin.listAuditLogs();
     }
+
+    @GetMapping("/organizations/pending")
+    public List<AdminDtos.PendingOrganizationItem> listPendingOrganizations() {
+        return admin.listPendingOrganizations();
+    }
+
+    @PostMapping("/organizations/{orgType}/{id}/verify")
+    public AdminDtos.VerifyOrganizationResponse verifyOrganization(
+        @PathVariable String orgType,
+        @PathVariable UUID id,
+        @Valid @RequestBody AdminDtos.VerifyOrganizationRequest request,
+        Authentication authentication
+    ) {
+        UUID adminId = (UUID) authentication.getPrincipal();
+        return admin.verifyOrganization(adminId, orgType, id, request);
+    }
 }

@@ -1,69 +1,157 @@
 package com.smartaid.platform.notification;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.mockito.ArgumentMatchers.anyList;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.smartaid.platform.auth.Role;
-import com.smartaid.platform.auth.UserAccount;
-import com.smartaid.platform.auth.UserAccountRepository;
-import java.lang.reflect.Field;
+import com.smartaid.platform.exception.ApiException;
+import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
 
 class NotificationServiceTest {
-    private NotificationRepository notifications;
-    private UserAccountRepository users;
-    private NotificationService service;
 
-    @BeforeEach
-    void setUp() {
-        notifications = mock(NotificationRepository.class);
-        users = mock(UserAccountRepository.class);
-        service = new NotificationService(notifications, users);
+    @Test
+    void broadcastInsertsForEnabledUsersAndReturnsInsertedCount() {
+        NotificationRepository repo = mock(NotificationRepository.class);
+        when(repo.insertForAllEnabledUsers("SYSTEM", "Disaster Alert", "Activate protocol"))
+                .thenReturn(3);
+
+        NotificationService service = new NotificationService(repo);
+
+        int created = service.broadcast(
+                NotificationType.SYSTEM,
+                "Disaster Alert",
+                "Activate protocol"
+        );
+
+        assertEquals(3, created);
+        verify(repo).insertForAllEnabledUsers(
+                "SYSTEM", "Disaster Alert", "Activate protocol"
+        );
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void broadcast_fans_out_to_enabled_users_and_never_uses_nil_uuid() throws Exception {
-        UUID u1Id = UUID.randomUUID();
-        UUID u2Id = UUID.randomUUID();
-        UserAccount u1 = userWithId(u1Id, "u1@smartaid.local");
-        UserAccount u2 = userWithId(u2Id, "u2@smartaid.local");
-        when(users.findByEnabledTrue()).thenReturn(List.of(u1, u2));
+    void broadcastTruncatesToDatabaseColumnLimits() {
+        NotificationRepository repo = mock(NotificationRepository.class);
+        NotificationService service = new NotificationService(repo);
 
-        service.broadcast(NotificationType.SYSTEM, "Disaster Alert", "Activate protocol");
+        service.broadcast(
+                NotificationType.SYSTEM,
+                "x".repeat(300),
+                "y".repeat(2000)
+        );
 
-        ArgumentCaptor<List<NotificationRecord>> captor = ArgumentCaptor.forClass(List.class);
-        verify(notifications).saveAll(captor.capture());
-        List<NotificationRecord> saved = captor.getValue();
-        assertEquals(2, saved.size());
-        UUID nilUuid = UUID.fromString("00000000-0000-0000-0000-000000000000");
-        assertEquals(u1Id, saved.get(0).getUserId());
-        assertEquals(u2Id, saved.get(1).getUserId());
-        assertNotEquals(nilUuid, saved.get(0).getUserId());
-        assertNotEquals(nilUuid, saved.get(1).getUserId());
+        verify(repo).insertForAllEnabledUsers(
+                "SYSTEM",
+                "x".repeat(160),
+                "y".repeat(1000)
+        );
     }
 
     @Test
-    void broadcast_does_nothing_when_no_enabled_users_exist() {
-        when(users.findByEnabledTrue()).thenReturn(List.of());
-        service.broadcast(NotificationType.SYSTEM, "Title", "Body");
-        verify(notifications, never()).saveAll(anyList());
+    void broadcastUsesTypeNameForNullTitleAndBody() {
+        NotificationRepository repo = mock(NotificationRepository.class);
+        NotificationService service = new NotificationService(repo);
+
+        service.broadcast(NotificationType.SYSTEM, null, null);
+
+        verify(repo).insertForAllEnabledUsers(
+                "SYSTEM", "SYSTEM", "SYSTEM"
+        );
     }
 
-    private UserAccount userWithId(UUID id, String email) throws Exception {
-        UserAccount ua = new UserAccount(email, "hash", "Test User", mock(Role.class));
-        Field f = UserAccount.class.getDeclaredField("id");
-        f.setAccessible(true);
-        f.set(ua, id);
-        return ua;
+    @Test
+    void unreadCountUsesRepositoryCount() {
+        NotificationRepository repo = mock(NotificationRepository.class);
+        UUID userId = UUID.randomUUID();
+
+        when(repo.countByUserIdAndReadAtIsNull(userId)).thenReturn(5L);
+
+        NotificationService service = new NotificationService(repo);
+
+        assertEquals(5L, service.unreadCount(userId));
+        verify(repo).countByUserIdAndReadAtIsNull(userId);
+    }
+
+    @Test
+    void listFiltersByUnreadAndCategory_andMarkAllReadUpdatesAll() {
+        NotificationRepository repo = mock(NotificationRepository.class);
+        UserPushTokenRepository pushTokens = mock(UserPushTokenRepository.class);
+        UserNotificationPreferencesRepository prefsRepo = mock(UserNotificationPreferencesRepository.class);
+        NotificationService service = new NotificationService(repo, pushTokens, prefsRepo);
+
+        UUID userId = UUID.randomUUID();
+        NotificationRecord rec = new NotificationRecord(
+                userId, NotificationType.SOS_CREATED, "SOS", "Created",
+                "SOS_CREATED:1:v1", NotificationCategory.EMERGENCY, NotificationPriority.CRITICAL,
+                "INCIDENT", UUID.randomUUID(), "/emergencies/1", Map.of("k", "v")
+        );
+        when(repo.findTop100ByUserIdAndCategoryAndReadAtIsNullOrderByCreatedAtDesc(userId, NotificationCategory.EMERGENCY))
+                .thenReturn(List.of(rec));
+
+        List<NotificationDtos.NotificationResponse> res = service.list(userId, true, "emergency");
+        assertEquals(1, res.size());
+        assertEquals("EMERGENCY", res.get(0).category());
+        assertEquals("CRITICAL", res.get(0).priority());
+        assertEquals("/emergencies/1", res.get(0).actionRoute());
+
+        assertThrows(ApiException.class, () -> service.list(userId, false, "BOGUS_CATEGORY"));
+
+        when(repo.markAllReadByUserId(eq(userId), any())).thenReturn(4);
+        assertEquals(4, service.markAllRead(userId).updatedCount());
+    }
+
+    @Test
+    void pushTokensAndPreferences_enforceOwnershipAndValidation() {
+        NotificationRepository repo = mock(NotificationRepository.class);
+        UserPushTokenRepository pushTokens = mock(UserPushTokenRepository.class);
+        UserNotificationPreferencesRepository prefsRepo = mock(UserNotificationPreferencesRepository.class);
+        NotificationService service = new NotificationService(repo, pushTokens, prefsRepo);
+
+        UUID userA = UUID.randomUUID();
+        UUID userB = UUID.randomUUID();
+
+        UserPushToken existing = new UserPushToken(userA, PushPlatform.ANDROID, "fcm-tok-1", "d1", "1.0");
+        when(pushTokens.findByFcmToken("fcm-tok-1")).thenReturn(Optional.of(existing));
+
+        NotificationDtos.RegisterPushTokenResponse resp = service.registerPushToken(
+                userB, new NotificationDtos.RegisterPushTokenRequest("android", "fcm-tok-1", "d2", "2.0"));
+        assertTrue(resp.registered());
+        assertEquals("ANDROID", resp.platform());
+        assertEquals(userB, existing.getUserId());
+        assertTrue(existing.isActive());
+
+        when(pushTokens.findByFcmTokenAndUserId("fcm-tok-1", userB)).thenReturn(Optional.of(existing));
+        service.unregisterPushToken(userB, "fcm-tok-1");
+        assertFalse(existing.isActive());
+
+        // Quiet hours validation
+        ApiException invalidQuiet = assertThrows(ApiException.class, () -> service.updatePreferences(
+                userB, new NotificationDtos.NotificationPreferencesDto(
+                        true, true, true, true, LocalTime.of(22, 0), null, true, true, true)));
+        assertEquals(HttpStatus.BAD_REQUEST, invalidQuiet.status());
+
+        when(prefsRepo.findById(userB)).thenReturn(Optional.empty());
+        when(prefsRepo.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        NotificationDtos.NotificationPreferencesDto updated = service.updatePreferences(
+                userB, new NotificationDtos.NotificationPreferencesDto(
+                        true, false, true, true, LocalTime.of(22, 0), LocalTime.of(7, 0), false, true, true));
+        assertFalse(updated.emergencySoundEnabled());
+        assertFalse(updated.bloodDonationAlertsEnabled());
+        ArgumentCaptor<UserNotificationPreferences> captor = ArgumentCaptor.forClass(UserNotificationPreferences.class);
+        verify(prefsRepo).save(captor.capture());
+        assertEquals(LocalTime.of(22, 0), captor.getValue().getQuietHoursStart());
     }
 }

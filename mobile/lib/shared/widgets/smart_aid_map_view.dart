@@ -34,7 +34,11 @@ enum SmartAidMarkerKind {
   responder,
   hospital,
   aed,
-  ambulance;
+  ambulance,
+  pharmacy,
+  bloodBank,
+  laboratory,
+  medicalProvider;
 
   Color defaultColor(EmergencyMarkerPriority priority) => switch (this) {
     incident => priority.color,
@@ -42,6 +46,10 @@ enum SmartAidMarkerKind {
     hospital => AppTheme.success,
     aed => const Color(0xFFD97706),
     ambulance => const Color(0xFF7C3AED),
+    pharmacy => const Color(0xFF059669),
+    bloodBank => const Color(0xFFB91C1C),
+    laboratory => const Color(0xFF6D28D9),
+    medicalProvider => const Color(0xFF0F766E),
   };
 
   double defaultHue(EmergencyMarkerPriority priority) => switch (this) {
@@ -50,6 +58,10 @@ enum SmartAidMarkerKind {
     hospital => gmap.BitmapDescriptor.hueGreen,
     aed => gmap.BitmapDescriptor.hueYellow,
     ambulance => gmap.BitmapDescriptor.hueViolet,
+    pharmacy => gmap.BitmapDescriptor.hueGreen,
+    bloodBank => gmap.BitmapDescriptor.hueRose,
+    laboratory => gmap.BitmapDescriptor.hueMagenta,
+    medicalProvider => gmap.BitmapDescriptor.hueCyan,
   };
 
   IconData get icon => switch (this) {
@@ -58,6 +70,10 @@ enum SmartAidMarkerKind {
     hospital => Icons.local_hospital_rounded,
     aed => Icons.bolt_rounded,
     ambulance => Icons.airport_shuttle_rounded,
+    pharmacy => Icons.local_pharmacy_rounded,
+    bloodBank => Icons.bloodtype_rounded,
+    laboratory => Icons.science_rounded,
+    medicalProvider => Icons.medical_services_rounded,
   };
 }
 
@@ -785,6 +801,15 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
           child: Stack(
             children: [
               Positioned.fill(child: CustomPaint(painter: _MapGridPainter())),
+              if (widget.polylines.isNotEmpty)
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _PolylineOverlayPainter(
+                      polylines: widget.polylines,
+                      project: project,
+                    ),
+                  ),
+                ),
               Positioned(
                 left: 10,
                 top: 10,
@@ -901,4 +926,45 @@ class _MapGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PolylineOverlayPainter extends CustomPainter {
+  const _PolylineOverlayPainter({
+    required this.polylines,
+    required this.project,
+  });
+
+  final Set<gmap.Polyline> polylines;
+  final Offset Function(double lat, double lon) project;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final polyline in polylines) {
+      if (polyline.points.length < 2) continue;
+      final paint = Paint()
+        ..color = polyline.color
+        ..strokeWidth = polyline.width.toDouble().clamp(2.0, 8.0)
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final path = Path();
+      final first = project(
+        polyline.points.first.latitude,
+        polyline.points.first.longitude,
+      );
+      path.moveTo(first.dx, first.dy);
+      for (var i = 1; i < polyline.points.length; i++) {
+        final pt = project(
+          polyline.points[i].latitude,
+          polyline.points[i].longitude,
+        );
+        path.lineTo(pt.dx, pt.dy);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PolylineOverlayPainter oldDelegate) =>
+      oldDelegate.polylines != polylines;
 }
