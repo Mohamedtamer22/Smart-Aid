@@ -230,9 +230,6 @@ const NILE_RIVER_POINTS: ReadonlyArray<{ lat: number; lon: number }> = [
 function isHeadlessMapEnvironment(): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return true;
   if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent ?? '')) return true;
-  if (typeof process !== 'undefined' && process.env && (process.env['VITEST'] || process.env['NODE_ENV'] === 'test')) {
-    return true;
-  }
   return false;
 }
 
@@ -285,6 +282,10 @@ export class SpatialMapComponent implements OnChanges, AfterViewInit, OnDestroy 
 
   get useFallbackSvg(): boolean {
     return this.useFallbackSvgSig();
+  }
+
+  routeDurationMinutes(seconds: number): number {
+    return Math.max(1, Math.round(seconds / 60));
   }
 
   draftFilters: MapFilterState = { ...DEFAULT_MAP_FILTERS };

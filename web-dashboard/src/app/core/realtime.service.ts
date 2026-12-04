@@ -32,9 +32,6 @@ function isHeadlessTestRuntime(): boolean {
   if (g['__SMARTAID_DISABLE_WS__'] === true) return true;
   if (typeof WebSocket === 'undefined') return true;
   if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent ?? '')) return true;
-  if (typeof process !== 'undefined' && process.env && (process.env['VITEST'] || process.env['NODE_ENV'] === 'test')) {
-    return true;
-  }
   return false;
 }
 

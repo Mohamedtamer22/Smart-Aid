@@ -125,6 +125,18 @@ export interface DispatchRecommendation {
   reasons: string[];
 }
 
+export interface SmartErRecommendation {
+  hospitalId: string;
+  hospitalName: string;
+  score: number;
+  etaMinutes: number;
+  travelTimeScore: number;
+  capabilityScore: number;
+  specialtyScore: number;
+  congestionScore: number;
+  reasons: string[];
+}
+
 export interface IncidentLocation {
   latitude: number;
   longitude: number;

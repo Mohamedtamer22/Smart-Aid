@@ -126,7 +126,7 @@ import { RealtimeService } from '../../core/realtime.service';
         </div>
         <div class="meta-chip-row">
           @for (grp of md.compatibleDonorGroups; track grp) {
-            <span class="meta-chip">{{ grp }}: {{ md.countsByBloodGroup[grp] ?? 0 }}</span>
+            <span class="meta-chip">{{ grp }}: {{ md.countsByBloodGroup[grp] }}</span>
           }
         </div>
         <div class="table-wrap" style="margin-top:10px">

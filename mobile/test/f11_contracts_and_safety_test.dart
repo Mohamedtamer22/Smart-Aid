@@ -159,7 +159,11 @@ class _ErrorSosController extends SosController {
   Future<EmergencyIncident?> build() async => null;
 
   @override
-  Future<void> send({EmergencyTriage? triage}) async {
+  Future<void> send({
+    EmergencyTriage? triage,
+    String emergencyType = 'MEDICAL',
+    String? notes,
+  }) async {
     state = AsyncError(
       const SosFailure(SosFailureKind.network),
       StackTrace.current,
@@ -324,6 +328,11 @@ void main() {
           findsOneWidget,
         );
 
+        await tester.scrollUntilVisible(
+          find.text('Queue Offline Draft (Not Alerted Until Synced)'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         await tester.tap(
           find.text('Queue Offline Draft (Not Alerted Until Synced)'),
         );
@@ -359,11 +368,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.scrollUntilVisible(
-          find.text('Publish'),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+        await tester.ensureVisible(find.text('Publish'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Publish'));
         await tester.pumpAndSettle();
 

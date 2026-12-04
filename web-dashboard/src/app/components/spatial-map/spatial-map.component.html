@@ -43,7 +43,7 @@
   @if (activeRoute; as rt) {
     <div class="banner-info banner-dismissible" role="status">
       <span>
-        <strong>{{ (rt.distanceMeters / 1000).toFixed(1) }} km • ~{{ Math.max(1, Math.round(rt.estimatedDurationSeconds / 60)) }} {{ t.minUnit }}</strong>
+        <strong>{{ (rt.distanceMeters / 1000).toFixed(1) }} km • ~{{ routeDurationMinutes(rt.estimatedDurationSeconds) }} {{ t.minUnit }}</strong>
         ({{ rt.providerMode }} • {{ rt.attribution }}) — {{ t.mapRouteDisclaimer }}
       </span>
       <button type="button" class="btn-sm btn-outline" (click)="routeCleared.emit()">{{ t.mapRouteClear }}</button>

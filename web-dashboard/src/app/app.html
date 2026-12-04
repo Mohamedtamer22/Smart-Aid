@@ -528,7 +528,7 @@
               </div>
 
               <div class="rec-grid">
-                @for (rec of smartErResults(); track rec['hospitalId']; let idx = $index) {
+                @for (rec of smartErResults(); track rec.hospitalId; let idx = $index) {
                   <div class="rec-card" [class.top-match]="idx === 0">
                     <div class="rec-top">
                       <div class="rec-name-wrap">
@@ -537,15 +537,15 @@
                         } @else {
                           <span class="rank-pill secondary">#{{ idx + 1 }}</span>
                         }
-                        <strong>{{ rec['hospitalName'] }}</strong>
+                        <strong>{{ rec.hospitalName }}</strong>
                       </div>
-                      <span class="score-badge">{{ rec['score'] }} / 100</span>
+                      <span class="score-badge">{{ rec.score }} / 100</span>
                     </div>
                     <div class="score-bar-bg">
-                      <div class="score-bar-fill" [style.width.%]="asPercent(rec['score'])"></div>
+                      <div class="score-bar-fill" [style.width.%]="asPercent(rec.score)"></div>
                     </div>
                     <div class="rec-meta">
-                      <span>Estimated ETA: <strong>{{ rec['etaMinutes'] }} min</strong></span>
+                      <span>Estimated ETA: <strong>{{ rec.etaMinutes }} min</strong></span>
                       <span class="muted">Multi-factor utility score</span>
                     </div>
                   </div>

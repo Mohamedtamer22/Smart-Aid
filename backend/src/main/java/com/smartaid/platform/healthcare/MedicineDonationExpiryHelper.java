@@ -14,7 +14,12 @@ public class MedicineDonationExpiryHelper {
         this.donations = donations;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    /**
+     * This helper is called after the donation has been locked by the owning
+     * pharmacy transaction. Joining that transaction avoids a second
+     * connection waiting on the row lock held by its caller.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
     public void markExpiredBlocked(UUID donationId, UUID reviewerId, String reason) {
         donations.findById(donationId).ifPresent(donation -> {
             donation.setStatus("EXPIRED_BLOCKED");

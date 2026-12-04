@@ -737,6 +737,13 @@ class _IncidentCard extends StatelessWidget {
   final VoidCallback onCreateHandover;
   final VoidCallback onOpenSmartEr;
 
+  /*
+   * Dialog actions are owned by [_EmsDashboardPageState], which supplies the
+   * callbacks above. The duplicated implementations below were accidentally
+   * copied into this stateless presentation widget; they cannot access
+   * `context`, `ref`, or `mounted` and must not be compiled here.
+   */
+  /*
   Future<void> _assignAmbulanceDialog(EmsIncident incident) async {
     final l = AppLocalizations.of(context);
     try {
@@ -1115,6 +1122,7 @@ class _IncidentCard extends StatelessWidget {
     }
   }
 
+  */
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -1471,6 +1479,12 @@ class _MultiResponderDispatchSheetState
     _ => taskType,
   };
 
+  /*
+   * This sheet submits responder assignments through [widget.onDispatch]. The
+   * following copied page-level dialogs are unrelated to that responsibility
+   * and have no valid refresh owner in this state class.
+   */
+  /*
   Future<void> _assignAmbulanceDialog(EmsIncident incident) async {
     final l = AppLocalizations.of(context);
     try {
@@ -1849,6 +1863,7 @@ class _MultiResponderDispatchSheetState
     }
   }
 
+  */
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);

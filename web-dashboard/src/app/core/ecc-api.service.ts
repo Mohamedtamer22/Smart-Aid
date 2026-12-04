@@ -47,6 +47,7 @@ import {
   ResearchReport,
   ResponderAssignmentItem,
   SandboxAdapterStatus,
+  SmartErRecommendation,
   VerifyOrganizationResponse,
   VolunteerDashboard,
   VolunteerMission,
@@ -281,7 +282,7 @@ export class EccApiService {
   }
 
   getSmartErRecommendations(incidentId: string) {
-    return this.http.get<Array<Record<string, unknown>>>(
+    return this.http.get<SmartErRecommendation[]>(
       this.url(`/api/smart-er/incidents/${incidentId}/recommendations`),
     );
   }

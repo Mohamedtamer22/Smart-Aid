@@ -19,6 +19,7 @@ import {
   ResearchReport,
   ResponderAssignmentItem,
   SandboxAdapterStatus,
+  SmartErRecommendation,
   parseApiErrorMessage,
 } from './core/ecc.models';
 import { ECC_I18N } from './core/i18n';
@@ -73,7 +74,7 @@ export class App implements OnInit, OnDestroy {
   emsDashboard = signal<Record<string, unknown> | null>(null);
   liveIncidents = signal<Array<Record<string, unknown>>>([]);
   selectedIncidentId = signal<string | null>(null);
-  smartErResults = signal<Array<Record<string, unknown>>>([]);
+  smartErResults = signal<SmartErRecommendation[]>([]);
 
   // Multi-Responder Dispatch State (M3)
   dispatchIncidentId = signal<string | null>(null);

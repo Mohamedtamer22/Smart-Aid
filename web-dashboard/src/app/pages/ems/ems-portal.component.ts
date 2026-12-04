@@ -13,6 +13,7 @@ import {
   HospitalItem,
   MapResponderMarker,
   ResponderAssignmentItem,
+  SmartErRecommendation,
   DEFAULT_MAP_FILTERS,
   parseApiErrorMessage,
 } from '../../core/ecc.models';
@@ -289,24 +290,24 @@ import { RealtimeService } from '../../core/realtime.service';
         </div>
 
         <div class="rec-grid">
-          @for (rec of smartErResults(); track rec['hospitalId']; let idx = $index) {
+          @for (rec of smartErResults(); track rec.hospitalId; let idx = $index) {
             <div class="rec-card" [class.top-match]="idx === 0">
               <div class="rec-top">
                 <div class="rec-name-wrap">
                   <span class="rank-pill" [class.secondary]="idx !== 0">#{{ idx + 1 }}</span>
-                  <strong>{{ rec['hospitalName'] }}</strong>
+                  <strong>{{ rec.hospitalName }}</strong>
                 </div>
-                <span class="score-badge">{{ rec['score'] }} / 100</span>
+                <span class="score-badge">{{ rec.score }} / 100</span>
               </div>
-              <div class="score-bar-bg" role="progressbar" [attr.aria-valuenow]="asPercent(rec['score'])" aria-valuemin="0" aria-valuemax="100">
-                <div class="score-bar-fill" [style.width.%]="asPercent(rec['score'])"></div>
+              <div class="score-bar-bg" role="progressbar" [attr.aria-valuenow]="asPercent(rec.score)" aria-valuemin="0" aria-valuemax="100">
+                <div class="score-bar-fill" [style.width.%]="asPercent(rec.score)"></div>
               </div>
               <div class="rec-meta">
-                <span>ETA: <strong>{{ rec['etaMinutes'] }} {{ appState.t().minUnit }}</strong></span>
+                <span>ETA: <strong>{{ rec.etaMinutes }} {{ appState.t().minUnit }}</strong></span>
                 <button
                   type="button"
                   class="btn-sm btn-primary"
-                  (click)="bindHospital(selectedIncidentId()!, '' + rec['hospitalId'], +rec['etaMinutes'])"
+                  (click)="bindHospital(selectedIncidentId()!, rec.hospitalId, rec.etaMinutes)"
                 >
                   Select Hospital
                 </button>
@@ -458,7 +459,7 @@ export class EmsPortalComponent implements OnInit, OnDestroy {
   readonly statusFilter = signal<string>('');
   readonly selectedIncidentId = signal<string | null>(null);
   readonly selectedDetail = signal<EmsIncidentDetail | null>(null);
-  readonly smartErResults = signal<Array<Record<string, unknown>>>([]);
+  readonly smartErResults = signal<SmartErRecommendation[]>([]);
 
   readonly dispatchIncidentId = signal<string | null>(null);
   readonly dispatchDetail = signal<EmsIncidentDetail | null>(null);

@@ -159,7 +159,7 @@ flowchart TD
     end
 
     API -->|JPA / SQL| DB[(PostgreSQL 18\n+ PostGIS)]
-    Migrations[Flyway migrations V1–V9] --> DB
+    Migrations[Flyway migrations V1–V10] --> DB
 ```
 
 The backend is organized as a **modular monolith**. PostgreSQL is the system of record, PostGIS provides geospatial data support, and Flyway manages schema evolution. The clients communicate with the backend API; they do not connect directly to the database.
@@ -173,7 +173,7 @@ The supported development setup is native on a single Windows machine. Docker an
 | **Mobile** | Flutter, Dart, Riverpod, Dio, Flutter Secure Storage, Geolocator, Google Maps (`google_maps_flutter`), STOMP/WebSocket client |
 | **Web** | Angular 21, TypeScript, RxJS, Spatial Map & Multi-Responder ECC Console (EN LTR / AR RTL) |
 | **Backend** | Java 17 bytecode target on JDK 21+ runtime, Spring Boot 3.5.7, Spring Security, Spring Data JPA, Bean Validation, Spring WebSocket/STOMP, Actuator, Springdoc OpenAPI |
-| **Database** | PostgreSQL 18, PostGIS, Flyway migrations (V1–V9) |
+| **Database** | PostgreSQL 18, PostGIS, Flyway migrations (V1–V10) |
 | **Build and tooling** | Maven Wrapper, Flutter tooling, npm, PowerShell scripts, Git, Git LFS |
 
 ## Repository structure
@@ -309,6 +309,15 @@ flutter analyze
 flutter test
 ```
 
+**Build the local Android demonstration APK**
+
+```powershell
+cd mobile
+flutter build apk --release --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=GOOGLE_MAPS_API_KEY=$env:GOOGLE_MAPS_API_KEY
+```
+
+For a physical device, replace `10.0.2.2` with the trusted LAN address of the development computer and configure the matching allowed origin. The checked-in release configuration uses debug signing for local demonstrations only; follow [Android release-signing guidance](mobile/android/RELEASE_SIGNING.md) before any external distribution.
+
 **Angular tests and production build**
 
 ```powershell
@@ -327,7 +336,23 @@ A dry run validates the harness path; it is not equivalent to a live end-to-end 
 
 ## Verification snapshot
 
-The following results are recorded in the repository's **V2 implementation verification report dated 2026-11-18**:
+### Current local verification — 2026-12-04
+
+| Area | Result |
+|---|---:|
+| Spring Boot test suite (including PostgreSQL workflow and STOMP/outbox integration tests) | 102 / 102 passed |
+| Isolated Spring Boot runtime health endpoint | HTTP 200, `{"status":"UP"}` |
+| Flutter static analysis | 0 errors; 2 non-blocking style infos |
+| Flutter tests | 97 / 97 passed |
+| Angular unit tests | 22 / 22 passed |
+| Angular production build | Completed successfully |
+| Android APK | Release-mode APK built and signature verified for local/debug use |
+
+The APK build is not production-distributable: it is debug-signed and was not installed on a device because no Android device or AVD was available. The test database was isolated as `smartaid_test`; the production `smartaid` database was inspected read-only and was not changed. See [implementation report](SMARTAID_FINAL_IMPLEMENTATION_REPORT.md), [QA report](SMARTAID_FINAL_QA_REPORT.md), and [release report](SMARTAID_RELEASE_REPORT.md) for exact commands, scope, and limitations.
+
+### Historical verification — 2026-11-18
+
+The following historical results are recorded in the repository's **V2 implementation verification report dated 2026-11-18**:
 
 | Area | Recorded result |
 |---|---:|

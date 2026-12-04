@@ -165,7 +165,7 @@ const ALL_ROLES = [
                   <button type="button" class="btn-sm btn-outline" (click)="toggleUserEnabled(u)">
                     {{ u.enabled ? 'Disable' : 'Enable' }}
                   </button>
-                  <select [ngModel]="rolePickByUser[u.id] ?? ''" (ngModelChange)="rolePickByUser[u.id] = $event" aria-label="Add role">
+                  <select [ngModel]="rolePickByUser[u.id]" (ngModelChange)="rolePickByUser[u.id] = $event" aria-label="Add role">
                     <option value="">+ Role</option>
                     @for (r of allRoles; track r) {
                       <option [value]="r">{{ r }}</option>

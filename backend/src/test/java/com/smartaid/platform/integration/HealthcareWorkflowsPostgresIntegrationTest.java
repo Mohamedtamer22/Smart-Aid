@@ -70,12 +70,24 @@ import org.springframework.util.MultiValueMap;
 )
 class HealthcareWorkflowsPostgresIntegrationTest {
 
+    private static final String TEST_DATABASE_URL = System.getenv().getOrDefault(
+            "SMARTAID_TEST_DB_URL", "jdbc:postgresql://127.0.0.1:5432/smartaid_test");
+
+    static {
+        if (!TEST_DATABASE_URL.matches("(?i).*?/smartaid_test(?:[?].*)?$")) {
+            throw new IllegalStateException(
+                    "Healthcare integration tests may run only against a database named smartaid_test");
+        }
+    }
+
     @TempDir
     static Path tempLabResultsDir;
 
     @DynamicPropertySource
     static void overrideStorageDir(DynamicPropertyRegistry registry) {
         registry.add("smartaid.storage.lab-results-dir", () -> tempLabResultsDir.toAbsolutePath().toString());
+        registry.add("spring.datasource.url", () -> TEST_DATABASE_URL);
+        registry.add("smartaid.security.jwt-secret", () -> "smartaid-integration-test-secret-at-least-32-bytes");
     }
 
     @Autowired private TestRestTemplate rest;

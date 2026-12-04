@@ -4,6 +4,7 @@ import com.smartaid.platform.audit.AuditService;
 import com.smartaid.platform.auth.UserAccount;
 import com.smartaid.platform.auth.UserAccountRepository;
 import com.smartaid.platform.exception.ApiException;
+import com.smartaid.platform.exception.ExpiredMedicineDonationException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -508,7 +509,7 @@ public class PharmacyService {
         return enrichDonations(list);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ExpiredMedicineDonationException.class)
     public HealthcareDtos.MedicineDonationResponse reviewMedicineDonation(
             Authentication auth,
             UUID donationId,
@@ -533,7 +534,7 @@ public class PharmacyService {
             if (expiryHelper != null) {
                 expiryHelper.markExpiredBlocked(donation.getId(), actorId, "Blocked during pharmacy review: lot expired");
             }
-            throw new ApiException(HttpStatus.CONFLICT, "DONATION_EXPIRED",
+            throw new ExpiredMedicineDonationException(
                     "Medicine donation lot is expired and has been marked EXPIRED_BLOCKED");
         }
 
@@ -604,7 +605,7 @@ public class PharmacyService {
         return enrichAssistanceList(list);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ExpiredMedicineDonationException.class)
     public HealthcareDtos.MedicineAssistanceResponse allocateAssistanceRequest(
             Authentication auth,
             UUID requestId,
@@ -683,7 +684,7 @@ public class PharmacyService {
             if (expiryHelper != null) {
                 expiryHelper.markExpiredBlocked(donation.getId(), actorId, "Blocked on allocation: lot expired");
             }
-            throw new ApiException(HttpStatus.CONFLICT, "DONATION_EXPIRED",
+            throw new ExpiredMedicineDonationException(
                     "Cannot allocate expired medicine donation lot");
         }
 

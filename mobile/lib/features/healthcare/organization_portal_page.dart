@@ -163,7 +163,9 @@ class _OrganizationPortalPageState
           final casesResp = await _safeGetMap('/api/hospitals/me/cases');
           final casesRaw = casesResp?['cases'];
           _hospitalCases = casesRaw is List
-              ? casesRaw.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+              ? casesRaw
+                    .map((e) => Map<String, dynamic>.from(e as Map))
+                    .toList()
               : const [];
           break;
         case 'PHARMACIST':
@@ -172,7 +174,9 @@ class _OrganizationPortalPageState
           _pharmacies = await _safeGetList('/api/pharmacies');
           final pid = _ownedId(_pharmacies);
           if (pid != null) {
-            final scopedOrders = await _safeGetList('/api/pharmacies/$pid/orders');
+            final scopedOrders = await _safeGetList(
+              '/api/pharmacies/$pid/orders',
+            );
             if (scopedOrders.isNotEmpty) {
               _orders = scopedOrders;
             }
@@ -196,7 +200,9 @@ class _OrganizationPortalPageState
           _laboratories = await _safeGetList('/api/laboratories');
           final lid = _ownedId(_laboratories);
           if (lid != null) {
-            _labServices = await _safeGetList('/api/laboratories/$lid/services');
+            _labServices = await _safeGetList(
+              '/api/laboratories/$lid/services',
+            );
           }
           break;
         case 'DOCTOR':
@@ -310,10 +316,7 @@ class _OrganizationPortalPageState
           .read(apiClientProvider)
           .patch<Map<String, dynamic>>(
             '/api/hospitals/${hospital['id']}/capabilities',
-            data: {
-              'erBedsAvailable': ?erBeds,
-              'icuBedsAvailable': ?icuBeds,
-            },
+            data: {'erBedsAvailable': ?erBeds, 'icuBedsAvailable': ?icuBeds},
           );
       _toast(isAr ? 'تم تحديث الأسرّة.' : 'Hospital beds updated.');
       await _loadData();
@@ -636,10 +639,7 @@ class _OrganizationPortalPageState
           .read(apiClientProvider)
           .patch<Map<String, dynamic>>(
             '/api/blood-donation-offers/$offerId/status',
-            data: {
-              'status': status,
-              'creditInventory': status == 'COMPLETED',
-            },
+            data: {'status': status, 'creditInventory': status == 'COMPLETED'},
           );
       await _loadData();
     } catch (_) {
@@ -656,40 +656,39 @@ class _OrganizationPortalPageState
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(l.text('publishLabResult')),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  l.text('prototypeBannerGeneral'),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.textMuted,
-                  ),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                l.text('prototypeBannerGeneral'),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: AppTheme.textMuted,
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
-                  maxLines: 3,
-                  onChanged: (_) => setDialogState(() {}),
-                  decoration: InputDecoration(
-                    labelText: l.text('labResultSummaryLabel'),
-                  ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                maxLines: 3,
+                onChanged: (_) => setDialogState(() {}),
+                decoration: InputDecoration(
+                  labelText: l.text('labResultSummaryLabel'),
                 ),
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  onPressed: () {
-                    controller.text = isAr
-                        ? '[LOCAL_SANDBOX PROTOTYPE] عينة تحليل مخبري تجريبية — ضمن النطاق المرجعي'
-                        : '[LOCAL_SANDBOX PROTOTYPE] Sample prototype lab summary — within reference range';
-                    setDialogState(() {});
-                  },
-                  icon: const Icon(Icons.science_outlined, size: 16),
-                  label: Text(l.text('insertSandboxSample')),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: () {
+                  controller.text = isAr
+                      ? '[LOCAL_SANDBOX PROTOTYPE] عينة تحليل مخبري تجريبية — ضمن النطاق المرجعي'
+                      : '[LOCAL_SANDBOX PROTOTYPE] Sample prototype lab summary — within reference range';
+                  setDialogState(() {});
+                },
+                icon: const Icon(Icons.science_outlined, size: 16),
+                label: Text(l.text('insertSandboxSample')),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -1459,10 +1458,8 @@ class _OrganizationPortalPageState
                           child: Text(l.text('approve')),
                         ),
                         OutlinedButton(
-                          onPressed: () => _reviewDonation(
-                            don['id'].toString(),
-                            'REJECTED',
-                          ),
+                          onPressed: () =>
+                              _reviewDonation(don['id'].toString(), 'REJECTED'),
                           child: Text(l.text('reject')),
                         ),
                       ],
@@ -1882,7 +1879,8 @@ class _OrganizationPortalPageState
                             _updateLabStatus(a['id'].toString(), 'IN_PROGRESS'),
                         child: Text(isAr ? 'قيد التنفيذ' : 'In Progress'),
                       ),
-                    if (a['status'] != 'COMPLETED' && a['status'] != 'CANCELLED')
+                    if (a['status'] != 'COMPLETED' &&
+                        a['status'] != 'CANCELLED')
                       FilledButton(
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(0, 38),

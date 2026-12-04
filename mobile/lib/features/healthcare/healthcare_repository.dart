@@ -774,8 +774,7 @@ class HealthcareRepository {
       data: {
         'available': ?available,
         'homeCollectionSupported': ?homeCollectionSupported,
-        if (preparationInstructions != null)
-          'preparationInstructions': preparationInstructions,
+        'preparationInstructions': ?preparationInstructions,
         'price': ?price,
       },
     );

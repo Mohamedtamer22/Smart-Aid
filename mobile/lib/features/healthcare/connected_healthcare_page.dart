@@ -88,7 +88,9 @@ class _ConnectedHealthcarePageState
           .searchMedicines(_medicineSearchController.text);
       if (mounted) setState(() => _medicineResults = res);
     } catch (_) {
-      _toast(AppLocalizations.of(context).text('networkError'));
+      if (mounted) {
+        _toast(AppLocalizations.of(context).text('networkError'));
+      }
     } finally {
       if (mounted) setState(() => _searchingMedicines = false);
     }

@@ -260,8 +260,8 @@ class NotificationsRepository {
         data: {
           'platform': platform,
           'fcmToken': fcmToken,
-          if (deviceId != null) 'deviceId': deviceId,
-          if (appVersion != null) 'appVersion': appVersion,
+          'deviceId': ?deviceId,
+          'appVersion': ?appVersion,
         },
       );
     } on DioException catch (e) {

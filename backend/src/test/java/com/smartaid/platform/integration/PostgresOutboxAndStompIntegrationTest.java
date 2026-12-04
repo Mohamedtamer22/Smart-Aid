@@ -50,12 +50,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.messaging.converter.StringMessageConverter;
+import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
@@ -68,6 +71,22 @@ import org.springframework.web.socket.messaging.WebSocketStompClient;
     }
 )
 class PostgresOutboxAndStompIntegrationTest {
+
+    private static final String TEST_DATABASE_URL = System.getenv().getOrDefault(
+            "SMARTAID_TEST_DB_URL", "jdbc:postgresql://127.0.0.1:5432/smartaid_test");
+
+    static {
+        if (!TEST_DATABASE_URL.matches("(?i).*?/smartaid_test(?:[?].*)?$")) {
+            throw new IllegalStateException(
+                    "Outbox and STOMP integration tests may run only against a database named smartaid_test");
+        }
+    }
+
+    @DynamicPropertySource
+    static void integrationProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> TEST_DATABASE_URL);
+        registry.add("smartaid.security.jwt-secret", () -> "smartaid-integration-test-secret-at-least-32-bytes");
+    }
 
     @LocalServerPort
     private int port;
@@ -84,6 +103,7 @@ class PostgresOutboxAndStompIntegrationTest {
     @Autowired private NotificationDeliveryRepository notificationDeliveries;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private SimpUserRegistry simpUserRegistry;
 
     private UserAccount createTestUser(String tag, String... roleCodes) {
         Set<Role> assigned = new HashSet<>();
@@ -117,7 +137,7 @@ class PostgresOutboxAndStompIntegrationTest {
 
     private WebSocketStompClient newStompClient() {
         WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
-        client.setMessageConverter(new StringMessageConverter());
+        client.setMessageConverter(new MappingJackson2MessageConverter());
         return client;
     }
 
@@ -133,6 +153,51 @@ class PostgresOutboxAndStompIntegrationTest {
                 connectHeaders,
                 new StompSessionHandlerAdapter() {}
         ).get(5, TimeUnit.SECONDS);
+    }
+
+    private void awaitActiveStompSession(UUID userId) throws InterruptedException {
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadlineNanos) {
+            if (simpUserRegistry.getUser(userId.toString()) != null) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("STOMP session did not register for user " + userId);
+    }
+
+    private void assertUnauthorizedSubscriptionClosesSession(StompSession session, String destination)
+            throws InterruptedException {
+        session.subscribe(destination, new StompFrameHandler() {
+            @Override public Type getPayloadType(StompHeaders headers) { return JsonNode.class; }
+            @Override public void handleFrame(StompHeaders headers, Object payload) { }
+        });
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (session.isConnected() && System.nanoTime() < deadlineNanos) {
+            Thread.sleep(25);
+        }
+        assertFalse(session.isConnected(), "Unauthorized STOMP subscription must close the session");
+    }
+
+    private void subscribeAndAwaitRegistration(
+            StompSession session,
+            UUID userId,
+            String destination,
+            StompFrameHandler handler
+    ) throws InterruptedException {
+        session.subscribe(destination, handler);
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadlineNanos) {
+            var user = simpUserRegistry.getUser(userId.toString());
+            boolean registered = user != null && user.getSessions().stream()
+                    .flatMap(stompSession -> stompSession.getSubscriptions().stream())
+                    .anyMatch(subscription -> destination.equals(subscription.getDestination()));
+            if (registered) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("STOMP subscription did not register for " + destination);
     }
 
     private void cleanupCreatedRows(
@@ -215,35 +280,28 @@ class PostgresOutboxAndStompIntegrationTest {
             sessionA = connectStomp(clientA, tokenA);
             sessionB = connectStomp(clientB, tokenB);
             sessionEms = connectStomp(clientEms, tokenEms);
+            awaitActiveStompSession(userA.getId());
+            awaitActiveStompSession(userB.getId());
+            awaitActiveStompSession(emsUser.getId());
 
             BlockingQueue<String> userAInbox = new LinkedBlockingQueue<>();
             BlockingQueue<String> userBLeakProbe = new LinkedBlockingQueue<>();
             BlockingQueue<String> emsEccQueue = new LinkedBlockingQueue<>();
 
-            sessionA.subscribe("/topic/users/" + userA.getId() + "/notifications", new StompFrameHandler() {
-                @Override public Type getPayloadType(StompHeaders headers) { return String.class; }
+            subscribeAndAwaitRegistration(sessionA, userA.getId(), "/topic/users/" + userA.getId() + "/notifications", new StompFrameHandler() {
+                @Override public Type getPayloadType(StompHeaders headers) { return JsonNode.class; }
                 @Override public void handleFrame(StompHeaders headers, Object payload) { userAInbox.offer(String.valueOf(payload)); }
             });
 
-            // userB attempting to subscribe to userA's notification topic must receive nothing
-            sessionB.subscribe("/topic/users/" + userA.getId() + "/notifications", new StompFrameHandler() {
-                @Override public Type getPayloadType(StompHeaders headers) { return String.class; }
-                @Override public void handleFrame(StompHeaders headers, Object payload) { userBLeakProbe.offer(String.valueOf(payload)); }
-            });
+            // A denied subscription is fail-closed: the broker returns ERROR and closes
+            // the offending session, so it cannot be reused for a second probe.
+            assertUnauthorizedSubscriptionClosesSession(
+                    sessionB, "/topic/users/" + userA.getId() + "/notifications");
 
-            // userB attempting to subscribe to /topic/ecc/incidents must also receive nothing
-            sessionB.subscribe("/topic/ecc/incidents", new StompFrameHandler() {
-                @Override public Type getPayloadType(StompHeaders headers) { return String.class; }
-                @Override public void handleFrame(StompHeaders headers, Object payload) { userBLeakProbe.offer(String.valueOf(payload)); }
-            });
-
-            sessionEms.subscribe("/topic/ecc/incidents", new StompFrameHandler() {
-                @Override public Type getPayloadType(StompHeaders headers) { return String.class; }
+            subscribeAndAwaitRegistration(sessionEms, emsUser.getId(), "/topic/ecc/incidents", new StompFrameHandler() {
+                @Override public Type getPayloadType(StompHeaders headers) { return JsonNode.class; }
                 @Override public void handleFrame(StompHeaders headers, Object payload) { emsEccQueue.offer(String.valueOf(payload)); }
             });
-
-            // Wait briefly for broker subscription registration in SimpUserRegistry
-            Thread.sleep(400);
 
             // 3. userA triggers SOS incident via REST
             HttpHeaders headers = bearerHeaders(tokenA);
@@ -268,6 +326,19 @@ class PostgresOutboxAndStompIntegrationTest {
             UUID incidentId = UUID.fromString(incJson.get("id").asText());
             incidentIds.add(incidentId);
 
+            String expectedKey = "SOS_CREATED:" + incidentId + ":v1";
+            NotificationEvent outboxEvent = notificationEvents.findByEventKey(expectedKey).orElse(null);
+            assertNotNull(outboxEvent, "notification_events row must be persisted for SOS_CREATED");
+            assertNotNull(outboxEvent.getProcessedAt(), "afterCommit dispatch must process the SOS event");
+            NotificationDelivery websocketDelivery = notificationDeliveries.findByEventId(outboxEvent.getId()).stream()
+                    .filter(d -> d.getUserId().equals(userA.getId()))
+                    .filter(d -> d.getChannel() == DeliveryChannel.WEBSOCKET)
+                    .findFirst()
+                    .orElse(null);
+            assertNotNull(websocketDelivery, "SOS must create a WebSocket delivery record for its reporter");
+            assertEquals(DeliveryStatus.DELIVERED, websocketDelivery.getStatus(),
+                    "Registered user must receive the committed SOS WebSocket delivery");
+
             // 4. Verify STOMP delivery to userA and EMS, and zero leakage to userB
             String userFrame = userAInbox.poll(5, TimeUnit.SECONDS);
             assertNotNull(userFrame, "userA should receive STOMP notification on /topic/users/{id}/notifications");
@@ -284,11 +355,6 @@ class PostgresOutboxAndStompIntegrationTest {
                     "Unauthorized userB must never receive userA notifications or ECC events");
 
             // 5. Verify PostgreSQL outbox tables (notification_events, notifications, notification_deliveries)
-            String expectedKey = "SOS_CREATED:" + incidentId + ":v1";
-            NotificationEvent outboxEvent = notificationEvents.findByEventKey(expectedKey).orElse(null);
-            assertNotNull(outboxEvent, "notification_events row must be persisted for SOS_CREATED");
-            assertNotNull(outboxEvent.getProcessedAt(), "afterCommit dispatch should mark outbox event processed");
-
             List<NotificationRecord> userARecords = notifications.findByEventKeyAndUserIdIn(expectedKey, List.of(userA.getId()));
             assertEquals(1, userARecords.size());
             NotificationRecord record = userARecords.get(0);
@@ -392,27 +458,26 @@ class PostgresOutboxAndStompIntegrationTest {
             // Connect hospital A and hospital B STOMP sessions
             sessionHospA = connectStomp(clientHospA, tokenHospA);
             sessionHospB = connectStomp(clientHospB, tokenHospB);
+            awaitActiveStompSession(hospUserA.getId());
+            awaitActiveStompSession(hospUserB.getId());
 
             BlockingQueue<String> hospAInbox = new LinkedBlockingQueue<>();
             BlockingQueue<String> hospAPortal = new LinkedBlockingQueue<>();
             BlockingQueue<String> hospBLeakProbe = new LinkedBlockingQueue<>();
             AtomicBoolean hospBErrorReceived = new AtomicBoolean(false);
 
-            sessionHospA.subscribe("/topic/users/" + hospUserA.getId() + "/notifications", new StompFrameHandler() {
-                @Override public Type getPayloadType(StompHeaders headers) { return String.class; }
+            subscribeAndAwaitRegistration(sessionHospA, hospUserA.getId(), "/topic/users/" + hospUserA.getId() + "/notifications", new StompFrameHandler() {
+                @Override public Type getPayloadType(StompHeaders headers) { return JsonNode.class; }
                 @Override public void handleFrame(StompHeaders headers, Object payload) { hospAInbox.offer(String.valueOf(payload)); }
             });
-            sessionHospA.subscribe("/topic/portals/hospital/" + hospA.getId(), new StompFrameHandler() {
-                @Override public Type getPayloadType(StompHeaders headers) { return String.class; }
+            subscribeAndAwaitRegistration(sessionHospA, hospUserA.getId(), "/topic/portals/hospital/" + hospA.getId(), new StompFrameHandler() {
+                @Override public Type getPayloadType(StompHeaders headers) { return JsonNode.class; }
                 @Override public void handleFrame(StompHeaders headers, Object payload) { hospAPortal.offer(String.valueOf(payload)); }
             });
 
-            // Hospital B attempting to subscribe to Hospital A's portal topic must be rejected / receive nothing
-            sessionHospB.subscribe("/topic/portals/hospital/" + hospA.getId(), new StompFrameHandler() {
-                @Override public Type getPayloadType(StompHeaders headers) { return String.class; }
-                @Override public void handleFrame(StompHeaders headers, Object payload) { hospBLeakProbe.offer(String.valueOf(payload)); }
-            });
-            Thread.sleep(400);
+            // Hospital B has no access to Hospital A's portal feed and is disconnected.
+            assertUnauthorizedSubscriptionClosesSession(
+                    sessionHospB, "/topic/portals/hospital/" + hospA.getId());
 
             // EMS creates handover for Hospital A
             ResponseEntity<String> hoRes = rest.exchange(
@@ -432,6 +497,19 @@ class PostgresOutboxAndStompIntegrationTest {
             assertEquals(HttpStatus.CREATED, hoRes.getStatusCode());
             UUID handoverId = UUID.fromString(objectMapper.readTree(hoRes.getBody()).get("id").asText());
             handoverIds.add(handoverId);
+
+            String handoverCreatedKey = "HANDOVER_CREATED:" + handoverId + ":v1";
+            NotificationEvent handoverEvent = notificationEvents.findByEventKey(handoverCreatedKey).orElse(null);
+            assertNotNull(handoverEvent, "HANDOVER_CREATED outbox event must be persisted");
+            assertNotNull(handoverEvent.getProcessedAt(), "afterCommit dispatch must process the handover event");
+            NotificationDelivery handoverWebsocketDelivery = notificationDeliveries.findByEventId(handoverEvent.getId()).stream()
+                    .filter(d -> d.getUserId().equals(hospUserA.getId()))
+                    .filter(d -> d.getChannel() == DeliveryChannel.WEBSOCKET)
+                    .findFirst()
+                    .orElse(null);
+            assertNotNull(handoverWebsocketDelivery, "HANDOVER_CREATED must create a hospital WebSocket delivery");
+            assertEquals(DeliveryStatus.DELIVERED, handoverWebsocketDelivery.getStatus(),
+                    "Registered hospital staff must receive the handover WebSocket delivery");
 
             // Hospital A receives STOMP notification & portal broadcast
             String hospANotif = hospAInbox.poll(5, TimeUnit.SECONDS);
