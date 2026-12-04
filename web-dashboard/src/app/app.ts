@@ -1,8 +1,9 @@
 import { Component, HostListener, computed, signal, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
 import { AuthService } from './core/auth.service';
+import { AppStateService } from './core/app-state.service';
 import { EccApiService } from './core/ecc-api.service';
 import {
   AnalyticsOverview,
@@ -14,6 +15,7 @@ import {
   MapFeedResponse,
   MapFilterState,
   MapResponderMarker,
+  NotificationItem,
   R5_PROTOTYPE_DISCLAIMER,
   R5_PROTOTYPE_DISCLAIMER_AR,
   ResearchReport,
@@ -25,6 +27,9 @@ import {
 import { ECC_I18N } from './core/i18n';
 import { SpatialMapComponent } from './components/spatial-map/spatial-map.component';
 import { ResponderDispatchPanelComponent } from './components/responder-dispatch/responder-dispatch-panel.component';
+import { NotificationDrawerComponent } from './components/notification-drawer/notification-drawer.component';
+import { NotificationCenterService } from './core/notification-center.service';
+import { RealtimeService } from './core/realtime.service';
 
 export type PortalTab =
   | 'overview'
@@ -43,6 +48,7 @@ export type PortalTab =
     FormsModule,
     SpatialMapComponent,
     ResponderDispatchPanelComponent,
+    NotificationDrawerComponent,
   ],
   templateUrl: './app.html',
   styleUrl: './app.css',
@@ -163,12 +169,18 @@ export class App implements OnInit, OnDestroy {
   readonly dirtyCongestionIds = new Set<string>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private lastDispatchTriggerEl: HTMLElement | null = null;
+  private readonly realtimeSubscriptions = new Subscription();
+  private realtimeLifecycleStarted = false;
 
   constructor(
     public readonly auth: AuthService,
     private readonly api: EccApiService,
+    public readonly appState: AppStateService,
+    private readonly notificationCenter: NotificationCenterService,
+    private readonly realtime: RealtimeService,
   ) {
     this.applyDocumentLang(this.lang());
+    this.appState.setLang(this.lang());
   }
 
   ngOnInit(): void {
@@ -176,6 +188,7 @@ export class App implements OnInit, OnDestroy {
     if (this.auth.isAuthenticated()) {
       this.activeTab.set(this.defaultTabForRoles(this.auth.roles()));
       this.refreshAll();
+      this.startRealtimeLifecycle();
       this.startPolling();
     }
   }
@@ -189,6 +202,7 @@ export class App implements OnInit, OnDestroy {
 
   setLang(next: AppLang): void {
     this.lang.set(next);
+    this.appState.setLang(next);
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(this.langStorageKey, next);
@@ -236,6 +250,8 @@ export class App implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopPolling();
+    this.realtimeSubscriptions.unsubscribe();
+    this.realtime.disconnect();
   }
 
   toggleAutoRefresh(): void {
@@ -305,6 +321,7 @@ export class App implements OnInit, OnDestroy {
         this.showPassword.set(false);
         this.activeTab.set(this.defaultTabForRoles(this.auth.roles()));
         this.refreshAll();
+        this.startRealtimeLifecycle();
         this.startPolling();
       },
       error: (err) => {
@@ -319,6 +336,9 @@ export class App implements OnInit, OnDestroy {
 
   onLogout(): void {
     this.stopPolling();
+    this.realtime.disconnect();
+    this.notificationCenter.clearCache();
+    this.appState.resetSessionState();
     this.auth.logout();
     this.activeTab.set('overview');
     this.overview.set(null);
@@ -361,6 +381,87 @@ export class App implements OnInit, OnDestroy {
     this.incidentFilter.set('');
     this.userFilter.set('');
     this.lastSyncedAt.set('—');
+  }
+
+  toggleNotifications(): void {
+    this.appState.notificationsOpen.update((open) => !open);
+  }
+
+  openNotificationTarget(item: NotificationItem): void {
+    const route = (item.actionRoute ?? '').toLowerCase();
+    const entityType = (item.entityType ?? '').toUpperCase();
+    const entityId = item.entityId ?? '';
+
+    if ((entityType === 'INCIDENT' || route.includes('/emergencies/')) && entityId) {
+      this.activeTab.set('overview');
+      if (this.auth.hasAnyRole('EMS', 'ADMIN')) {
+        this.inspectSmartEr(entityId);
+      } else {
+        this.selectedIncidentId.set(entityId);
+        this.showBanner(
+          'Incident selected. Review only the information authorized for your role.',
+          'info',
+        );
+      }
+      return;
+    }
+
+    if (route.includes('/map')) {
+      this.activeTab.set('map');
+      return;
+    }
+    if (route.includes('pharmacy') || entityType.includes('MEDICINE')) {
+      this.activeTab.set('pharmacy');
+      return;
+    }
+    if (route.includes('blood') || entityType.includes('BLOOD')) {
+      this.activeTab.set('bloodbank');
+      return;
+    }
+    if (route.includes('lab') || route.includes('provider') || entityType.includes('LAB') || entityType.includes('PROVIDER')) {
+      this.activeTab.set('providers');
+      return;
+    }
+    if (route.includes('/analytics')) {
+      this.activeTab.set('analytics');
+      return;
+    }
+    this.activeTab.set('overview');
+  }
+
+  private startRealtimeLifecycle(): void {
+    if (!this.realtimeLifecycleStarted) {
+      this.realtimeLifecycleStarted = true;
+      this.notificationCenter.init();
+      this.realtimeSubscriptions.add(
+        this.realtime.eccIncidentEvents$.subscribe(() => this.refreshRealtimeOperationalState()),
+      );
+      this.realtimeSubscriptions.add(
+        this.realtime.connected$.subscribe((connected) => {
+          if (connected) this.refreshRealtimeOperationalState();
+        }),
+      );
+    }
+    // Fetch persisted notifications immediately; NotificationCenter repeats
+    // this reconciliation after every STOMP reconnection.
+    this.notificationCenter.refreshInbox();
+    this.realtime.connect();
+  }
+
+  private refreshRealtimeOperationalState(): void {
+    if (!this.auth.isAuthenticated()) return;
+    if (this.auth.hasAnyRole('EMS', 'ADMIN')) {
+      this.api.getEmsDashboard().subscribe({
+        next: (dashboard) => {
+          this.emsDashboard.set(dashboard);
+          this.liveIncidents.set(
+            (dashboard['incidents'] as Array<Record<string, unknown>> | undefined) ?? [],
+          );
+        },
+        error: (err) => this.handleConnError(err),
+      });
+    }
+    this.loadMapFeed(true);
   }
 
   setTab(tab: PortalTab): void {

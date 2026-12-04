@@ -5,6 +5,15 @@ import { App } from './app';
 import { AuthService } from './core/auth.service';
 import { R5_PROTOTYPE_DISCLAIMER, R5_PROTOTYPE_DISCLAIMER_AR } from './core/ecc.models';
 
+function flushPendingNotificationSync(httpMock: HttpTestingController, apiBase: string): void {
+  for (const request of httpMock.match(`${apiBase}/api/notifications?unreadOnly=false`)) {
+    request.flush([]);
+  }
+  for (const request of httpMock.match(`${apiBase}/api/notifications/unread-count`)) {
+    request.flush({ unreadCount: 0 });
+  }
+}
+
 describe('App', () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -84,6 +93,25 @@ describe('App', () => {
     expect(app.safeRoles(undefined)).toEqual([]);
     expect(app.safeRoles(['ADMIN', 'EMS'])).toEqual(['ADMIN', 'EMS']);
     expect(app.congestionClass(null)).toBe('bar-green');
+    fixture.destroy();
+  });
+
+  it('routes notification actions to the existing authorized command-center tab', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+
+    app.openNotificationTarget({
+      id: 'blood-1', type: 'BLOOD_REQUEST_CREATED', title: 'Blood request', body: 'Review request.',
+      read: false, createdAt: '2026-12-04T14:00:00Z', entityType: 'BLOOD_REQUEST',
+      entityId: 'blood-1', actionRoute: '/healthcare/blood/requests/blood-1',
+    });
+    expect(app.activeTab()).toBe('bloodbank');
+
+    app.openNotificationTarget({
+      id: 'map-1', type: 'STATUS_CHANGED', title: 'Map update', body: 'Review map.',
+      read: false, createdAt: '2026-12-04T14:00:00Z', actionRoute: '/map',
+    });
+    expect(app.activeTab()).toBe('map');
     fixture.destroy();
   });
 
@@ -225,6 +253,7 @@ describe('App', () => {
     app.resetCongestionDraft('h-1');
     expect(app.selectedCongestion['h-1']).toBe(42);
 
+    flushPendingNotificationSync(httpMock, apiBase);
     httpMock.verify();
     fixture.destroy();
   });
@@ -444,6 +473,7 @@ describe('App', () => {
     emsFixture.detectChanges();
     expect((emsFixture.nativeElement as HTMLElement).querySelector('app-spatial-map')).toBeTruthy();
 
+    flushPendingNotificationSync(httpMock, apiBase);
     httpMock.verify();
     emsFixture.destroy();
   });
@@ -607,6 +637,7 @@ describe('App', () => {
     expect(app.researchReport()).toBeNull();
     expect(app.responderDirectory()).toEqual([]);
 
+    flushPendingNotificationSync(httpMock, apiBase);
     httpMock.verify();
     fixture.destroy();
   });

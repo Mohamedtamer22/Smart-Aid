@@ -344,6 +344,19 @@
             <span class="sync-dot" [class.paused]="!autoRefresh()"></span>
             <span>{{ lastSyncedAt() }}</span>
           </div>
+          <button
+            type="button"
+            class="btn-outline notification-trigger"
+            (click)="toggleNotifications()"
+            [attr.aria-expanded]="appState.notificationsOpen()"
+            aria-controls="smartaid-notification-center"
+          >
+            <span aria-hidden="true">🔔</span>
+            <span>Notifications</span>
+            @if (appState.unreadNotificationCount() > 0) {
+              <span class="notification-count">{{ appState.unreadNotificationCount() }}</span>
+            }
+          </button>
           <button type="button" class="btn-outline btn-refresh" (click)="refreshAll()" [class.spinning]="refreshing()">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
               <path d="M23 4v6h-6M1 20v-6h6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -358,6 +371,12 @@
         <div class="r5-safety-banner" role="note">
           {{ r5Disclaimer() }}
         </div>
+
+        @if (appState.backendOffline()) {
+          <div class="banner-error" role="alert">
+            {{ appState.backendOfflineMessage() }}
+          </div>
+        }
 
         @if (statusBanner()) {
           <div
@@ -1229,5 +1248,9 @@
         }
       </main>
     </div>
+    <app-notification-drawer
+      id="smartaid-notification-center"
+      (notificationOpened)="openNotificationTarget($event)"
+    />
   </div>
 }

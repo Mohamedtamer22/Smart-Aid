@@ -342,13 +342,13 @@ A dry run validates the harness path; it is not equivalent to a live end-to-end 
 |---|---:|
 | Spring Boot test suite (including PostgreSQL workflow and STOMP/outbox integration tests) | 102 / 102 passed |
 | Isolated Spring Boot runtime health endpoint | HTTP 200, `{"status":"UP"}` |
-| Flutter static analysis | 0 errors; 2 non-blocking style infos |
+| Flutter static analysis | No issues found |
 | Flutter tests | 97 / 97 passed |
-| Angular unit tests | 22 / 22 passed |
+| Angular unit tests | 25 / 25 passed |
 | Angular production build | Completed successfully |
 | Android APK | Release-mode APK built and signature verified for local/debug use |
 
-The APK build is not production-distributable: it is debug-signed and was not installed on a device because no Android device or AVD was available. The test database was isolated as `smartaid_test`; the production `smartaid` database was inspected read-only and was not changed. See [implementation report](SMARTAID_FINAL_IMPLEMENTATION_REPORT.md), [QA report](SMARTAID_FINAL_QA_REPORT.md), and [release report](SMARTAID_RELEASE_REPORT.md) for exact commands, scope, and limitations.
+The APK build is not production-distributable: it is debug-signed and was not installed on a device because no Android device or AVD was available. The test database was isolated as `smartaid_test`; the production `smartaid` database was inspected read-only and was not changed. See the [master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md), [integration report](SMARTAID_INTEGRATION_TEST_REPORT.md), [notification report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md), [healthcare report](SMARTAID_HEALTHCARE_MODULES_REPORT.md), [security/configuration report](SMARTAID_SECURITY_AND_CONFIGURATION_REPORT.md), and [release report](SMARTAID_RELEASE_REPORT.md) for exact commands, scope, and limitations.
 
 ### Historical verification — 2026-11-18
 
@@ -382,6 +382,11 @@ All clients (Flutter Android/iOS/Desktop and Angular ECC Web Dashboard) enforce 
 | [API contract](docs/api-contract.md) | API structure and conventions |
 | [Security review](docs/SECURITY_REVIEW.md) | Security and privacy review notes |
 | [Execution log](docs/agent/EXECUTION_LOG.md) | Verified command outputs, hashes, and hardware blockers |
+| [Master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md) | Current Angular/Flutter/backend integration delivery |
+| [Integration and QA report](SMARTAID_INTEGRATION_TEST_REPORT.md) | Current automated verification results and limits |
+| [Notification system report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md) | Durable outbox, authorization, routing, and client synchronization |
+| [Healthcare modules report](SMARTAID_HEALTHCARE_MODULES_REPORT.md) | Workflow integration scope and external boundaries |
+| [Security and configuration report](SMARTAID_SECURITY_AND_CONFIGURATION_REPORT.md) | Credentials, RBAC, zero-PHI notifications, and release limitations |
 | [Smart ER](docs/smart-er.md) | Hospital recommendation logic |
 | [Smart Dispatch](docs/smart-dispatch.md) | Responder ranking and eligibility logic |
 | [Research plan](docs/research-plan.md) | Research framing and methodology |

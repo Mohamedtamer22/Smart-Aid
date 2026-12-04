@@ -1,14 +1,11 @@
-import { Component, HostListener, signal } from '@angular/core';
+import { Component, HostListener, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
 import { AppStateService } from '../../core/app-state.service';
-import { AuthService } from '../../core/auth.service';
 import { NotificationItem } from '../../core/ecc.models';
 import { formatTime, priorityClass, statusClass } from '../../core/format.utils';
 import { translateEnum } from '../../core/i18n';
 import { NotificationCenterService } from '../../core/notification-center.service';
-import { resolveNotificationActionRoute } from '../../core/role-routing';
 
 @Component({
   selector: 'app-notification-drawer',
@@ -180,6 +177,7 @@ import { resolveNotificationActionRoute } from '../../core/role-routing';
   ],
 })
 export class NotificationDrawerComponent {
+  readonly notificationOpened = output<NotificationItem>();
   readonly unreadOnly = signal<boolean>(false);
   readonly category = signal<string>('');
   readonly browserPerm = signal<NotificationPermission | 'unsupported'>('default');
@@ -192,8 +190,6 @@ export class NotificationDrawerComponent {
   constructor(
     public readonly appState: AppStateService,
     public readonly notifCenter: NotificationCenterService,
-    private readonly auth: AuthService,
-    private readonly router: Router,
   ) {
     this.browserPerm.set(this.notifCenter.browserNotificationPermission());
   }
@@ -239,9 +235,8 @@ export class NotificationDrawerComponent {
     if (!item.read) {
       this.notifCenter.markRead(item.id);
     }
-    const target = resolveNotificationActionRoute(item.actionRoute, this.auth.roles());
     this.close();
-    void this.router.navigate(target.commands, { queryParams: target.queryParams });
+    this.notificationOpened.emit(item);
   }
 
   close(): void {
