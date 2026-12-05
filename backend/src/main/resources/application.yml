@@ -27,6 +27,16 @@ smartaid:
     seed: ${SMARTAID_DEMO_SEED:false}
   runtime:
     tomcat-nio2: ${SMARTAID_TOMCAT_NIO2:false}
+  scheduling:
+    enabled: ${SMARTAID_SCHEDULING_ENABLED:true}
+  fcm:
+    enabled: ${FCM_ENABLED:true}
+    credentials-path: ${FCM_CREDENTIALS_PATH:}
+    project-id: ${FCM_PROJECT_ID:}
+  storage:
+    lab-results-dir: ${SMARTAID_LAB_RESULTS_DIR:./data/lab-results}
+  notifications:
+    relay-interval-ms: ${NOTIFICATION_RELAY_INTERVAL_MS:5000}
   security:
     jwt-secret: ${JWT_SECRET}
     access-token-minutes: ${ACCESS_TOKEN_MINUTES:60}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
+import 'emergency_presenter.dart';
 import 'emergency_repository.dart';
 
 class TriageSheet extends StatefulWidget {
@@ -11,12 +12,22 @@ class TriageSheet extends StatefulWidget {
 }
 
 class _TriageSheetState extends State<TriageSheet> {
+  static const _types = ['MEDICAL', 'CARDIAC', 'TRAUMA', 'ACCIDENT', 'OTHER'];
+
+  String _emergencyType = 'MEDICAL';
+  final TextEditingController _notesController = TextEditingController();
   bool? conscious;
   bool? breathing;
   bool? bleeding;
   bool? chestPain;
   bool? fall;
   bool? traffic;
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +103,37 @@ class _TriageSheetState extends State<TriageSheet> {
               ),
             ),
             const SizedBox(height: 16),
+            Text(
+              l.text('selectEmergencyType'),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _types
+                  .map(
+                    (type) => ChoiceChip(
+                      label: Text(emergencyTypeLabel(l, type)),
+                      selected: _emergencyType == type,
+                      onSelected: (_) => setState(() => _emergencyType = type),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _notesController,
+              maxLines: 2,
+              maxLength: 500,
+              decoration: InputDecoration(
+                labelText: l.text('optionalNotes'),
+                hintText: l.text('optionalNotesHint'),
+              ),
+            ),
+            const SizedBox(height: 14),
             _question(
               l,
               l.text('triageConscious'),
@@ -138,14 +180,24 @@ class _TriageSheetState extends State<TriageSheet> {
                   chestPain: chestPain,
                   fallOccurred: fall,
                   trafficAccident: traffic,
+                  selectedEmergencyType: _emergencyType,
+                  notes: _notesController.text.trim().isEmpty
+                      ? null
+                      : _notesController.text.trim(),
                 ),
               ),
               child: Text(l.text('triageContinue')),
             ),
             const SizedBox(height: 4),
             TextButton(
-              onPressed: () =>
-                  Navigator.of(context).pop(const EmergencyTriage()),
+              onPressed: () => Navigator.of(context).pop(
+                EmergencyTriage(
+                  selectedEmergencyType: _emergencyType,
+                  notes: _notesController.text.trim().isEmpty
+                      ? null
+                      : _notesController.text.trim(),
+                ),
+              ),
               child: Text(l.text('triageSkip')),
             ),
           ],

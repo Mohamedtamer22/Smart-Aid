@@ -47,4 +47,12 @@ public class ResourceDtos {
         Double latitude,
         Double longitude
     ) {}
+
+    public record AmbulanceTrackingResponse(
+        UUID id,
+        UUID ambulanceId,
+        double latitude,
+        double longitude,
+        Instant recordedAt
+    ) {}
 }

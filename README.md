@@ -159,7 +159,7 @@ flowchart TD
     end
 
     API -->|JPA / SQL| DB[(PostgreSQL 18\n+ PostGIS)]
-    Migrations[Flyway migrations V1–V8] --> DB
+    Migrations[Flyway migrations V1–V10] --> DB
 ```
 
 The backend is organized as a **modular monolith**. PostgreSQL is the system of record, PostGIS provides geospatial data support, and Flyway manages schema evolution. The clients communicate with the backend API; they do not connect directly to the database.
@@ -170,10 +170,10 @@ The supported development setup is native on a single Windows machine. Docker an
 
 | Layer | Technologies |
 |---|---|
-| **Mobile** | Flutter, Dart, Riverpod, Dio, Flutter Secure Storage, Geolocator, Flutter Map, STOMP/WebSocket client |
-| **Web** | Angular 21, TypeScript, RxJS |
-| **Backend** | Java 21 runtime, Spring Boot 3.5.7, Spring Security, Spring Data JPA, Bean Validation, Spring WebSocket/STOMP, Actuator, Springdoc OpenAPI |
-| **Database** | PostgreSQL 18, PostGIS, Flyway migrations (V1–V8) |
+| **Mobile** | Flutter, Dart, Riverpod, Dio, Flutter Secure Storage, Geolocator, Google Maps (`google_maps_flutter`), STOMP/WebSocket client |
+| **Web** | Angular 21, TypeScript, RxJS, Spatial Map & Multi-Responder ECC Console (EN LTR / AR RTL) |
+| **Backend** | Java 17 bytecode target on JDK 21+ runtime, Spring Boot 3.5.7, Spring Security, Spring Data JPA, Bean Validation, Spring WebSocket/STOMP, Actuator, Springdoc OpenAPI |
+| **Database** | PostgreSQL 18, PostGIS, Flyway migrations (V1–V10) |
 | **Build and tooling** | Maven Wrapper, Flutter tooling, npm, PowerShell scripts, Git, Git LFS |
 
 ## Repository structure
@@ -239,7 +239,7 @@ Edit `.env` and set at least:
 - `DB_PASSWORD` — the same password used in `database/bootstrap.sql`.
 - `JWT_SECRET` — a strong random secret of at least 32 bytes.
 
-Keep `.env` local. It is intentionally excluded from version control. Values such as `MAP_API_KEY`, `NOTIFICATION_API_KEY`, and `AI_API_KEY` in `.env.example` are placeholders; they do not mean that an external provider integration is already active.
+Keep `.env` local. It is intentionally excluded from version control. Values such as `GOOGLE_MAPS_API_KEY`, `MAP_API_KEY`, `NOTIFICATION_API_KEY`, and `AI_API_KEY` in `.env.example` are placeholders; pass `GOOGLE_MAPS_API_KEY` at Flutter build/run time via `--dart-define=GOOGLE_MAPS_API_KEY=...` (see [Google Maps integration guide](docs/google-maps-integration.md)). No paid Routes, Directions, Places, or live traffic ETA APIs are enabled.
 
 ### 4. Start the backend
 
@@ -309,6 +309,15 @@ flutter analyze
 flutter test
 ```
 
+**Build the local Android demonstration APK**
+
+```powershell
+cd mobile
+flutter build apk --release --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=GOOGLE_MAPS_API_KEY=$env:GOOGLE_MAPS_API_KEY
+```
+
+For a physical device, replace `10.0.2.2` with the trusted LAN address of the development computer and configure the matching allowed origin. The checked-in release configuration uses debug signing for local demonstrations only; follow [Android release-signing guidance](mobile/android/RELEASE_SIGNING.md) before any external distribution.
+
 **Angular tests and production build**
 
 ```powershell
@@ -327,7 +336,36 @@ A dry run validates the harness path; it is not equivalent to a live end-to-end 
 
 ## Verification snapshot
 
-The following results are recorded in the repository's **V2 implementation verification report dated 2026-11-18**:
+### Primary laptop integration — 2026-12-05
+
+| Area | Result |
+|---|---:|
+| Angular unit tests | 25 / 25 passed |
+| Angular production build | Completed successfully; `web-dashboard/dist/web-dashboard` exists |
+| Flutter static analysis | No issues found |
+| Flutter tests | 97 / 97 passed |
+| Android APK | Fresh release-mode APK built from the primary project; v2 signature verified, debug-signed |
+| PostgreSQL-backed integration tests | Blocked before execution because the local PostgreSQL service was stopped and this account could not start it; tests remained guarded to `smartaid_test` |
+
+The primary-laptop delivery is documented in [the final integration report](docs/implementation/FINAL_LAPTOP_INTEGRATION_REPORT.md), [QA report](docs/implementation/FINAL_LAPTOP_QA_REPORT.md), and [APK report](docs/implementation/FINAL_APK_REPORT.md). The database limitation is an environment-permission blocker, not a claim of successful live-database verification. Do not run database integration tests against the live `smartaid` database.
+
+### Verified delivery-worktree snapshot — 2026-12-04
+
+| Area | Result |
+|---|---:|
+| Spring Boot test suite (including PostgreSQL workflow and STOMP/outbox integration tests) | 102 / 102 passed |
+| Isolated Spring Boot runtime health endpoint | HTTP 200, `{"status":"UP"}` |
+| Flutter static analysis | No issues found |
+| Flutter tests | 97 / 97 passed |
+| Angular unit tests | 25 / 25 passed |
+| Angular production build | Completed successfully |
+| Android APK | Release-mode APK built and signature verified for local/debug use |
+
+The APK build is not production-distributable: it is debug-signed and was not installed on a device because no Android device or AVD was available. The test database was isolated as `smartaid_test`; the production `smartaid` database was inspected read-only and was not changed. See the [master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md), [integration report](SMARTAID_INTEGRATION_TEST_REPORT.md), [notification report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md), [healthcare report](SMARTAID_HEALTHCARE_MODULES_REPORT.md), [security/configuration report](SMARTAID_SECURITY_AND_CONFIGURATION_REPORT.md), and [release report](SMARTAID_RELEASE_REPORT.md) for exact commands, scope, and limitations.
+
+### Historical verification — 2026-11-18
+
+The following historical results are recorded in the repository's **V2 implementation verification report dated 2026-11-18**:
 
 | Area | Recorded result |
 |---|---:|
@@ -340,14 +378,31 @@ The following results are recorded in the repository's **V2 implementation verif
 
 These are dated verification results, not a guarantee that every environment will reproduce them unchanged. The 276-stage harness result was a dry run; the report explicitly distinguishes it from a live execution of the full suite against the native database and backend.
 
+### Platform RBAC Roles (9 Supported Accounts)
+
+All clients (Flutter Android/iOS/Desktop and Angular ECC Web Dashboard) enforce server-authorized roles stored in PostgreSQL `user_roles`:
+
+- `USER` (Citizen) · `VOLUNTEER` · `EMS` · `HOSPITAL` · `ADMIN` · `PHARMACIST` · `LAB_STAFF` · `BLOOD_BANK_STAFF` · `DOCTOR`
+
 ## Documentation and ISEF materials
 
 | Document | Description |
 |---|---|
 | [Architecture](docs/architecture.md) | System components and trust boundaries |
 | [Run from zero](docs/run-from-zero.md) | Detailed Windows setup guide |
+| [Setup & run](docs/SETUP_AND_RUN.md) | Environment setup, build, and local launch steps |
+| [Google Maps integration](docs/google-maps-integration.md) | `google_maps_flutter` configuration (`--dart-define`, Gradle, iOS, billing scope) |
 | [API contract](docs/api-contract.md) | API structure and conventions |
 | [Security review](docs/SECURITY_REVIEW.md) | Security and privacy review notes |
+| [Execution log](docs/agent/EXECUTION_LOG.md) | Verified command outputs, hashes, and hardware blockers |
+| [Final laptop integration](docs/implementation/FINAL_LAPTOP_INTEGRATION_REPORT.md) | Primary-project merge, preservation, and delivery evidence |
+| [Final laptop QA](docs/implementation/FINAL_LAPTOP_QA_REPORT.md) | Current primary-project test results and database-service limitation |
+| [Final APK report](docs/implementation/FINAL_APK_REPORT.md) | Fresh `SmartAid-V2.apk` identity, integrity, and signing evidence |
+| [Master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md) | Current Angular/Flutter/backend integration delivery |
+| [Integration and QA report](SMARTAID_INTEGRATION_TEST_REPORT.md) | Current automated verification results and limits |
+| [Notification system report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md) | Durable outbox, authorization, routing, and client synchronization |
+| [Healthcare modules report](SMARTAID_HEALTHCARE_MODULES_REPORT.md) | Workflow integration scope and external boundaries |
+| [Security and configuration report](SMARTAID_SECURITY_AND_CONFIGURATION_REPORT.md) | Credentials, RBAC, zero-PHI notifications, and release limitations |
 | [Smart ER](docs/smart-er.md) | Hospital recommendation logic |
 | [Smart Dispatch](docs/smart-dispatch.md) | Responder ranking and eligibility logic |
 | [Research plan](docs/research-plan.md) | Research framing and methodology |

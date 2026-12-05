@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import '../../core/config/app_config.dart';
 import '../../core/network/api_client.dart';
 import '../../core/storage/token_store.dart';
 
@@ -15,21 +14,45 @@ enum RegistrationType {
 
 class Session {
   const Session({
+    this.userId,
     required this.accessToken,
     required this.refreshToken,
     required this.displayName,
     required this.email,
     required this.roles,
   });
+  final String? userId;
   final String accessToken;
   final String refreshToken;
   final String displayName;
   final String email;
   final List<String> roles;
+
+  String? get resolvedUserId => userId ?? extractUserIdFromJwt(accessToken);
+
+  static String? extractUserIdFromJwt(String? token) {
+    if (token == null || token.isEmpty) return null;
+    final parts = token.split('.');
+    if (parts.length < 2) return null;
+    try {
+      final normalized = base64Url.normalize(parts[1]);
+      final decoded = utf8.decode(base64Url.decode(normalized));
+      final map = jsonDecode(decoded);
+      if (map is Map<String, dynamic>) {
+        final sub = map['sub']?.toString();
+        if (sub != null && sub.isNotEmpty) return sub;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   factory Session.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>;
+    final accessToken = json['accessToken'] as String;
     return Session(
-      accessToken: json['accessToken'] as String,
+      userId:
+          user['id']?.toString() ?? extractUserIdFromJwt(accessToken),
+      accessToken: accessToken,
       refreshToken: json['refreshToken'] as String,
       displayName: user['displayName'] as String,
       email: user['email'] as String,
@@ -43,6 +66,8 @@ class Session {
   }) {
     final json = jsonDecode(value) as Map<String, dynamic>;
     return Session(
+      userId:
+          json['userId']?.toString() ?? extractUserIdFromJwt(accessToken),
       accessToken: accessToken,
       refreshToken: refreshToken,
       displayName: json['displayName'] as String,
@@ -50,8 +75,12 @@ class Session {
       roles: (json['roles'] as List<dynamic>).cast<String>(),
     );
   }
-  String toCachedJson() =>
-      jsonEncode({'displayName': displayName, 'email': email, 'roles': roles});
+  String toCachedJson() => jsonEncode({
+    if (userId != null) 'userId': userId,
+    'displayName': displayName,
+    'email': email,
+    'roles': roles,
+  });
 }
 
 class AuthRepository {
@@ -64,30 +93,10 @@ class AuthRepository {
     final cached = await _tokens.readSession();
     if (access == null || refresh == null || cached == null) return null;
 
-    if (access.startsWith('offline-demo-') || refresh.startsWith('offline-demo-')) {
-      try {
-        final health = await Dio(
-          BaseOptions(
-            baseUrl: AppConfig.apiBaseUrl,
-            connectTimeout: const Duration(seconds: 2),
-            receiveTimeout: const Duration(seconds: 2),
-          ),
-        ).get<dynamic>('/actuator/health');
-
-        if (health.statusCode == 200) {
-          final cachedMap = jsonDecode(cached) as Map<String, dynamic>;
-          final email = cachedMap['email'] as String? ?? '';
-          if (email.endsWith('@smartaid.local')) {
-            try {
-              return await login(email: email, password: 'SmartAidDemo2026!');
-            } catch (_) {}
-          }
-          await _tokens.clear();
-          return null;
-        }
-      } catch (_) {
-        // Backend genuinely offline, keep offline session
-      }
+    if (access.startsWith('offline-demo-') ||
+        refresh.startsWith('offline-demo-')) {
+      await _tokens.clear();
+      return null;
     }
 
     try {
@@ -132,97 +141,8 @@ class AuthRepository {
       await _tokens.writeSession(session.toCachedJson());
       return session;
     } on DioException catch (error) {
-      final failure = ApiFailure.fromDio(error);
-      if (failure.isNetworkError ||
-          error.type == DioExceptionType.connectionTimeout ||
-          error.type == DioExceptionType.connectionError ||
-          error.type == DioExceptionType.sendTimeout ||
-          error.type == DioExceptionType.receiveTimeout) {
-        final email = body['email'] ?? 'demo.user@smartaid.local';
-        final session = _buildOfflineSession(
-          email: email,
-          displayName: body['displayName'],
-          accountType: body['accountType'],
-        );
-        await _tokens.write(
-          access: session.accessToken,
-          refresh: session.refreshToken,
-        );
-        await _tokens.writeSession(session.toCachedJson());
-        return session;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(error);
     }
-  }
-
-  Session _buildOfflineSession({
-    required String email,
-    String? displayName,
-    String? accountType,
-  }) {
-    final lower = email.toLowerCase().trim();
-    List<String> roles;
-    String name;
-
-    if (lower.contains('admin')) {
-      roles = ['ADMIN', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'System Administrator';
-    } else if (lower.contains('ems')) {
-      roles = ['EMS', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'EMS Dispatcher';
-    } else if (lower.contains('volunteer')) {
-      roles = ['VOLUNTEER', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Certified Responder';
-    } else if (lower.contains('hospital')) {
-      roles = ['HOSPITAL', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Demo Hospital Staff';
-    } else if (lower.contains('pharmacist')) {
-      roles = ['PHARMACIST', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Demo Pharmacist';
-    } else if (lower.contains('bloodbank')) {
-      roles = ['BLOOD_BANK_STAFF', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Demo Blood Bank Staff';
-    } else if (lower.contains('lab')) {
-      roles = ['LAB_STAFF', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Demo Lab Staff';
-    } else if (lower.contains('doctor')) {
-      roles = ['DOCTOR', 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Demo Physician';
-    } else if (accountType != null && accountType.isNotEmpty) {
-      roles = [accountType, 'USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Smart Aid Member';
-    } else {
-      roles = ['USER'];
-      name = (displayName != null && displayName.isNotEmpty)
-          ? displayName
-          : 'Citizen Responder';
-    }
-
-    return Session(
-      accessToken: 'offline-demo-access-token',
-      refreshToken: 'offline-demo-refresh-token',
-      displayName: name,
-      email: email,
-      roles: roles,
-    );
   }
 
   Future<void> logout() async {

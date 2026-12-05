@@ -1,0 +1,410 @@
+<section class="card-panel map-shell" [attr.aria-label]="t.mapRegionAria" (keydown.escape)="onEscapeKey($event)">
+  <div class="panel-header">
+    <div>
+      <h2>{{ t.mapTitle }}</h2>
+      <p class="panel-sub">
+        {{ t.mapSubPrefix }} <span class="mono">GET /api/map/feed</span> — {{ t.mapScopeLabel }}
+        <strong>{{ feed?.roleScope ?? 'AUTHENTICATED' }}</strong>
+        @if (feed?.generatedAt) {
+          • {{ t.mapUpdatedLabel }} {{ feed?.generatedAt | date: 'shortTime' }}
+        }
+      </p>
+    </div>
+    <div class="panel-controls">
+      <button type="button" class="btn-sm btn-outline" (click)="locateMe()">
+        {{ t.mapLocateMe }}
+      </button>
+      @if (!headlessEnv) {
+        <button type="button" class="btn-sm btn-outline" (click)="toggleMapRenderer()">
+          {{ useFallbackSvg ? t.mapToggleStreet : t.mapToggleFallback }}
+        </button>
+      }
+      <button type="button" class="btn-sm btn-outline" (click)="refreshRequested.emit()" [disabled]="loading">
+        {{ loading ? t.syncingMap : t.syncMap }}
+      </button>
+      <button type="button" class="btn-sm btn-outline" (click)="clearFilters()">
+        {{ t.resetFilters }}
+      </button>
+    </div>
+  </div>
+
+  <!-- Prototype Safety Banner from Map Feed -->
+  <div class="r5-safety-banner map-disclaimer" role="note">
+    <strong>{{ t.r5NoticeLabel }}</strong> {{ activeDisclaimer }}
+  </div>
+
+  @if (errorMessage) {
+    <div class="banner-error banner-dismissible" role="alert">{{ errorMessage }}</div>
+  }
+  @if (geoErrorSig()) {
+    <div class="banner-info banner-dismissible" role="status">{{ geoErrorSig() }}</div>
+  }
+
+  @if (activeRoute; as rt) {
+    <div class="banner-info banner-dismissible" role="status">
+      <span>
+        <strong>{{ (rt.distanceMeters / 1000).toFixed(1) }} km • ~{{ routeDurationMinutes(rt.estimatedDurationSeconds) }} {{ t.minUnit }}</strong>
+        ({{ rt.providerMode }} • {{ rt.attribution }}) — {{ t.mapRouteDisclaimer }}
+      </span>
+      <button type="button" class="btn-sm btn-outline" (click)="routeCleared.emit()">{{ t.mapRouteClear }}</button>
+    </div>
+  }
+
+  <!-- Filter & Layer Bar -->
+  <div class="map-filter-bar">
+    <label class="filter-field">
+      <span>{{ t.priorityLabel }}</span>
+      <select [(ngModel)]="draftFilters.priority" (ngModelChange)="onFilterChanged()" [attr.aria-label]="t.priorityLabel">
+        <option value="">{{ t.allPriorities }}</option>
+        <option value="CRITICAL">{{ labelFor('CRITICAL') }}</option>
+        <option value="HIGH">{{ labelFor('HIGH') }}</option>
+        <option value="STANDARD">{{ labelFor('STANDARD') }}</option>
+        <option value="LOW">{{ labelFor('LOW') }}</option>
+      </select>
+    </label>
+
+    <label class="filter-field">
+      <span>{{ t.statusLabel }}</span>
+      <select [(ngModel)]="draftFilters.status" (ngModelChange)="onFilterChanged()" [attr.aria-label]="t.statusLabel">
+        <option value="">{{ t.allActiveStatus }}</option>
+        <option value="NEW">{{ labelFor('NEW') }}</option>
+        <option value="SEARCHING">{{ labelFor('SEARCHING') }}</option>
+        <option value="RESPONDER_ASSIGNED">{{ labelFor('RESPONDER_ASSIGNED') }}</option>
+        <option value="EMS_ASSIGNED">{{ labelFor('EMS_ASSIGNED') }}</option>
+        <option value="AMBULANCE_ASSIGNED">{{ labelFor('AMBULANCE_ASSIGNED') }}</option>
+        <option value="IN_TRANSIT">{{ labelFor('IN_TRANSIT') }}</option>
+        <option value="HOSPITAL_SELECTED">{{ labelFor('HOSPITAL_SELECTED') }}</option>
+        <option value="AT_HOSPITAL">{{ labelFor('AT_HOSPITAL') }}</option>
+        <option value="RESOLVED">{{ labelFor('RESOLVED') }}</option>
+        <option value="CANCELLED">{{ labelFor('CANCELLED') }}</option>
+      </select>
+    </label>
+
+    <label class="filter-field">
+      <span>{{ t.typeLabel }}</span>
+      <select [(ngModel)]="draftFilters.emergencyType" (ngModelChange)="onFilterChanged()" [attr.aria-label]="t.typeLabel">
+        <option value="">{{ t.allTypes }}</option>
+        <option value="CARDIAC">{{ labelFor('CARDIAC') }}</option>
+        <option value="TRAUMA">{{ labelFor('TRAUMA') }}</option>
+        <option value="ACCIDENT">{{ labelFor('ACCIDENT') }}</option>
+        <option value="MEDICAL">{{ labelFor('MEDICAL') }}</option>
+        <option value="OTHER">{{ labelFor('OTHER') }}</option>
+      </select>
+    </label>
+
+    <div class="layer-toggles" role="group" [attr.aria-label]="t.layerGroupAria">
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeIncidents" [attr.aria-pressed]="draftFilters.includeIncidents" (click)="toggleLayer('includeIncidents')">
+        <span class="swatch swatch-incident"></span> {{ t.layerIncidents }} ({{ countSummary.incidents }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeResponders" [attr.aria-pressed]="draftFilters.includeResponders" (click)="toggleLayer('includeResponders')">
+        <span class="swatch swatch-responder"></span> {{ t.layerResponders }} ({{ countSummary.responders }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeHospitals" [attr.aria-pressed]="draftFilters.includeHospitals" (click)="toggleLayer('includeHospitals')">
+        <span class="swatch swatch-hospital"></span> {{ t.layerHospitals }} ({{ countSummary.hospitals }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeAeds" [attr.aria-pressed]="draftFilters.includeAeds" (click)="toggleLayer('includeAeds')">
+        <span class="swatch swatch-aed"></span> {{ t.layerAeds }} ({{ countSummary.aeds }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeAmbulances" [attr.aria-pressed]="draftFilters.includeAmbulances" (click)="toggleLayer('includeAmbulances')">
+        <span class="swatch swatch-ambulance"></span> {{ t.layerAmbulances }} ({{ countSummary.ambulances }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includePharmacies" [attr.aria-pressed]="draftFilters.includePharmacies" (click)="toggleLayer('includePharmacies')">
+        <span class="swatch swatch-pharmacy"></span> {{ t.layerPharmacies }} ({{ countSummary.pharmacies }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeBloodBanks" [attr.aria-pressed]="draftFilters.includeBloodBanks" (click)="toggleLayer('includeBloodBanks')">
+        <span class="swatch swatch-blood"></span> {{ t.layerBloodBanks }} ({{ countSummary.bloodBanks }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeLaboratories" [attr.aria-pressed]="draftFilters.includeLaboratories" (click)="toggleLayer('includeLaboratories')">
+        <span class="swatch swatch-lab"></span> {{ t.layerLabs }} ({{ countSummary.laboratories }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeProviders" [attr.aria-pressed]="draftFilters.includeProviders" (click)="toggleLayer('includeProviders')">
+        <span class="swatch swatch-provider"></span> {{ t.layerProviders }} ({{ countSummary.providers }})
+      </button>
+      <button type="button" class="layer-chip" [class.active]="draftFilters.includeRoutes" [attr.aria-pressed]="draftFilters.includeRoutes" (click)="toggleLayer('includeRoutes')">
+        <span class="swatch swatch-route"></span> {{ t.layerRoutes }} ({{ countSummary.routes }})
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Map Canvas + Inspector Drawer -->
+  <div class="map-workspace" [class.has-drawer]="selectedMarker !== null">
+    <div class="map-stage">
+      <!-- Zoom / Pan / Fit Controls -->
+      <div class="map-toolbar" role="toolbar" [attr.aria-label]="t.toolbarAria">
+        <button type="button" class="tool-btn" (click)="zoomIn()" [attr.aria-label]="t.zoomInAria" [title]="t.zoomInAria + ' (+)'">+</button>
+        <button type="button" class="tool-btn" (click)="zoomOut()" [attr.aria-label]="t.zoomOutAria" [title]="t.zoomOutAria + ' (-)'">−</button>
+        <button type="button" class="tool-btn wide" (click)="fitAll()" [title]="t.fitAll + ' (0)'">{{ t.fitAll }}</button>
+        <button type="button" class="tool-btn wide" (click)="resetCairoCenter()" [title]="t.cairoCenter">{{ t.cairoCenter }}</button>
+        <span class="zoom-readout">{{ useFallbackSvg ? ((zoom * 100) | number: '1.0-0') + '%' : t.mapModeStreet }}</span>
+      </div>
+
+      <div class="map-canvas-wrap" role="region" [attr.aria-label]="t.mapRegionAria">
+        @if (!useFallbackSvg) {
+          <div #leafletHost class="leaflet-host" aria-label="OpenStreetMap Street View"></div>
+        } @else {
+          <svg
+            #mapSvg
+            class="spatial-svg"
+            [attr.viewBox]="'0 0 ' + mapWidth + ' ' + mapHeight"
+            role="group"
+            tabindex="0"
+            [attr.aria-label]="t.svgCanvasAria"
+            (wheel)="onWheel($event)"
+            (pointerdown)="onPointerDown($event)"
+            (pointermove)="onPointerMove($event)"
+            (pointerup)="onPointerUp()"
+            (pointerleave)="onPointerUp()"
+            (keydown)="onKeyDown($event)"
+          >
+            <defs>
+              <clipPath id="saMapClip">
+                <rect x="0" y="0" [attr.width]="mapWidth" [attr.height]="mapHeight" rx="14" />
+              </clipPath>
+              <pattern id="saMicroGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+                <path d="M 32 0 L 0 0 0 32" fill="none" stroke="rgba(148,163,184,0.12)" stroke-width="1" />
+              </pattern>
+            </defs>
+
+            <rect x="0" y="0" [attr.width]="mapWidth" [attr.height]="mapHeight" rx="14" fill="#0b172a" />
+            <rect x="0" y="0" [attr.width]="mapWidth" [attr.height]="mapHeight" rx="14" fill="url(#saMicroGrid)" />
+
+            <g clip-path="url(#saMapClip)">
+              <g [attr.transform]="worldTransform">
+                @for (line of gridLines.latLines; track line.label) {
+                  <line x1="-800" [attr.y1]="line.y" [attr.x2]="mapWidth + 800" [attr.y2]="line.y" stroke="rgba(148,163,184,0.18)" stroke-dasharray="4 6" />
+                  <text x="14" [attr.y]="line.y - 4" class="grid-coord">{{ line.label }}</text>
+                }
+                @for (line of gridLines.lonLines; track line.label) {
+                  <line [attr.x1]="line.x" y1="-800" [attr.x2]="line.x" [attr.y2]="mapHeight + 800" stroke="rgba(148,163,184,0.18)" stroke-dasharray="4 6" />
+                  <text [attr.x]="line.x + 4" [attr.y]="mapHeight - 14" class="grid-coord">{{ line.label }}</text>
+                }
+
+                @if (nileRiverPath) {
+                  <path [attr.d]="nileRiverPath" fill="none" stroke="rgba(56, 189, 248, 0.22)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" />
+                  <path [attr.d]="nileRiverPath" fill="none" stroke="rgba(125, 211, 252, 0.35)" stroke-width="3" stroke-dasharray="8 8" stroke-linecap="round" />
+                }
+
+                @for (rt of plottedRoutes; track rt.key) {
+                  <polyline [attr.points]="rt.pointsAttr" fill="none" [attr.stroke]="rt.color" stroke-width="3.2" stroke-dasharray="6 4" stroke-linecap="round" />
+                }
+
+                @for (m of plottedMarkers; track m.key) {
+                  @if (m.clustered) {
+                    <line [attr.x1]="m.baseX" [attr.y1]="m.baseY" [attr.x2]="m.x" [attr.y2]="m.y" stroke="rgba(226, 232, 240, 0.55)" stroke-width="1.4" stroke-dasharray="2 2" />
+                    <circle [attr.cx]="m.baseX" [attr.cy]="m.baseY" r="2.5" fill="#e2e8f0" />
+                  }
+                }
+
+                @for (m of plottedMarkers; track m.key) {
+                  <g
+                    class="map-marker-btn"
+                    [class.is-selected]="selectedMarkerKey === m.key"
+                    [attr.transform]="'translate(' + m.x.toFixed(1) + ',' + m.y.toFixed(1) + ')'"
+                    role="button"
+                    tabindex="0"
+                    [attr.aria-label]="m.kind + ': ' + m.label + ' (' + m.sublabel + ')'"
+                    (click)="selectMarker(m)"
+                    (keydown.enter)="selectMarker(m, true)"
+                    (keydown.space)="$event.preventDefault(); selectMarker(m, true)"
+                  >
+                    <circle class="marker-focus-ring" r="19" fill="none" stroke="#facc15" stroke-width="2.5" aria-hidden="true" />
+                    @if (selectedMarkerKey === m.key) {
+                      <circle r="18" fill="none" stroke="#f8fafc" stroke-width="2" stroke-dasharray="3 2" />
+                    }
+
+                    @switch (m.kind) {
+                      @case ('incident') {
+                        <polygon points="0,-13 13,0 0,13 -13,0" [attr.fill]="m.color" stroke="#ffffff" stroke-width="2" />
+                        <text y="4" text-anchor="middle" class="marker-glyph">!</text>
+                      }
+                      @case ('responder') {
+                        <circle r="10.5" [attr.fill]="m.color" stroke="#ffffff" stroke-width="2" />
+                        <text y="3.5" text-anchor="middle" class="marker-glyph">R</text>
+                      }
+                      @case ('hospital') {
+                        <rect x="-11" y="-11" width="22" height="22" rx="5" [attr.fill]="m.color" stroke="#ffffff" stroke-width="2" />
+                        <path d="M-5 0 H5 M0 -5 V5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
+                      }
+                      @case ('aed') {
+                        <polygon points="0,-11 11,9 -11,9" [attr.fill]="m.color" stroke="#ffffff" stroke-width="1.8" />
+                        <text y="6" text-anchor="middle" class="marker-glyph small">⚡</text>
+                      }
+                      @case ('ambulance') {
+                        <polygon points="0,-11 10,-5 10,5 0,11 -10,5 -10,-5" [attr.fill]="m.color" stroke="#ffffff" stroke-width="1.8" />
+                        <text y="3.5" text-anchor="middle" class="marker-glyph">A</text>
+                      }
+                      @default {
+                        <circle r="10" [attr.fill]="m.color" stroke="#ffffff" stroke-width="2" />
+                        <text y="3.5" text-anchor="middle" class="marker-glyph small">{{ m.kind === 'pharmacy' ? 'Rx' : m.kind === 'bloodBank' ? 'B' : m.kind === 'laboratory' ? 'L' : 'D' }}</text>
+                      }
+                    }
+
+                    <title>{{ m.label }} — {{ m.sublabel }} ({{ m.latitude.toFixed(4) }}, {{ m.longitude.toFixed(4) }})</title>
+                  </g>
+                }
+              </g>
+            </g>
+
+            <g [attr.transform]="'translate(' + (mapWidth - 44) + ', 48)'" aria-hidden="true">
+              <circle r="22" fill="rgba(15, 23, 42, 0.8)" stroke="rgba(148, 163, 184, 0.35)" />
+              <polygon points="0,-14 4,-2 0,-5 -4,-2" fill="#ef4444" />
+              <polygon points="0,14 4,2 0,5 -4,2" fill="#94a3b8" />
+              <text y="-15" text-anchor="middle" class="compass-n">N</text>
+            </g>
+
+            <g [attr.transform]="'translate(18, ' + (mapHeight - 24) + ')'" aria-hidden="true">
+              <rect x="-6" y="-18" [attr.width]="scaleBar.widthPx + 56" height="26" rx="6" fill="rgba(15, 23, 42, 0.82)" stroke="rgba(148, 163, 184, 0.3)" />
+              <path [attr.d]="'M 4 -6 V 0 H ' + (4 + scaleBar.widthPx) + ' V -6'" fill="none" stroke="#e2e8f0" stroke-width="2" />
+              <text [attr.x]="12 + scaleBar.widthPx" y="-2" class="scale-label">{{ scaleBar.label }}</text>
+            </g>
+          </svg>
+        }
+      </div>
+
+      <!-- Legend & Coordinate Guard Note -->
+      <div class="map-legend">
+        <span class="legend-item"><span class="swatch swatch-incident"></span> {{ t.legendIncident }}</span>
+        <span class="legend-item"><span class="swatch swatch-responder"></span> {{ t.legendResponder }}</span>
+        <span class="legend-item"><span class="swatch swatch-hospital"></span> {{ t.legendHospital }}</span>
+        <span class="legend-item"><span class="swatch swatch-aed"></span> {{ t.legendAed }}</span>
+        <span class="legend-item"><span class="swatch swatch-ambulance"></span> {{ t.legendAmbulance }}</span>
+        <span class="legend-item"><span class="swatch swatch-pharmacy"></span> {{ t.legendPharmacy }}</span>
+        <span class="legend-item"><span class="swatch swatch-blood"></span> {{ t.legendBloodBank }}</span>
+        <span class="legend-item"><span class="swatch swatch-lab"></span> {{ t.legendLab }}</span>
+        <span class="legend-item"><span class="swatch swatch-provider"></span> {{ t.legendProvider }}</span>
+        @if (skippedNullCoordCount > 0) {
+          <span class="muted">• {{ skippedNullCoordCount }} {{ t.omittedGpsSuffix }}</span>
+        }
+      </div>
+    </div>
+
+    <!-- Click-to-Inspect Detail Drawer -->
+    @if (selectedMarker; as sel) {
+      <aside #drawerPanel class="map-drawer" tabindex="-1" [attr.aria-label]="t.drawerAria">
+        <div class="drawer-head">
+          <div>
+            <span class="rbac-tag">{{ sel.kind | uppercase }}</span>
+            <h3>{{ sel.label }}</h3>
+          </div>
+          <button type="button" class="btn-sm btn-outline" (click)="closeDrawer(true)">{{ t.close }}</button>
+        </div>
+
+        <div class="drawer-coords mono">
+          Lat {{ sel.latitude.toFixed(5) }}, Lon {{ sel.longitude.toFixed(5) }}
+        </div>
+
+        @switch (sel.kind) {
+          @case ('incident') {
+            @if (sel.incident; as inc) {
+              <dl class="drawer-dl">
+                <dt>{{ t.incidentId }}</dt><dd class="mono">{{ inc.id }}</dd>
+                <dt>{{ t.status }}</dt><dd><span class="status-pill status-info">{{ labelFor(inc.status) }}</span></dd>
+                <dt>{{ t.priorityTriage }}</dt><dd>{{ labelFor(inc.priority) }} ({{ labelFor(inc.triagePriority) }})</dd>
+                <dt>{{ t.assignedResponders }}</dt><dd>{{ inc.assignedResponderCount }} / 3</dd>
+                <dt>{{ t.notesSummary }}</dt><dd>{{ inc.notesSummary ?? t.noNotes }}</dd>
+              </dl>
+              <div class="drawer-actions">
+                <button type="button" class="btn-sm btn-outline" (click)="requestRouteToMarker(sel)">{{ t.mapRouteCompute }}</button>
+                @if (canDispatch) {
+                  <button type="button" class="btn-sm btn-primary" (click)="inspectSmartEr.emit(inc.id)">
+                    {{ t.inspectSmartEr }}
+                  </button>
+                  <button type="button" class="btn-sm btn-dark" (click)="openDispatch.emit(inc.id)">
+                    {{ t.dispatchResponders }}
+                  </button>
+                }
+              </div>
+            }
+          }
+          @case ('responder') {
+            @if (sel.responder; as resp) {
+              <dl class="drawer-dl">
+                <dt>{{ t.volunteerId }}</dt><dd class="mono">{{ resp.volunteerId }}</dd>
+                <dt>{{ t.availability }}</dt><dd>{{ resp.available ? t.available : t.unavailable }}</dd>
+                <dt>{{ t.activeMission }}</dt><dd class="mono">{{ resp.activeMissionId ?? t.standby }}</dd>
+                <dt>{{ t.taskType }}</dt><dd>{{ resp.taskType ?? '—' }}</dd>
+                <dt>{{ t.skills }}</dt><dd>{{ resp.skills.length ? resp.skills.join(', ') : t.general }}</dd>
+              </dl>
+            }
+          }
+          @case ('hospital') {
+            @if (sel.hospital; as h) {
+              <dl class="drawer-dl">
+                <dt>{{ t.verification }}</dt><dd>{{ h.verified ? t.verifiedLabel : t.pendingLabel }} {{ h.sandboxData ? '• ' + t.demoSandbox : '' }}</dd>
+                <dt>{{ t.liveCongestion }}</dt><dd><strong>{{ h.estimatedCongestion ?? '—' }}%</strong></dd>
+                <dt>{{ t.specialties }}</dt><dd>{{ h.specialties.length ? h.specialties.join(', ') : 'General ER' }}</dd>
+                <dt>{{ t.resources }}</dt><dd>{{ h.resources.length ? h.resources.join(', ') : 'Standard' }}</dd>
+              </dl>
+              <div class="drawer-actions">
+                <button type="button" class="btn-sm btn-primary" (click)="requestRouteToMarker(sel)">{{ t.mapRouteCompute }}</button>
+              </div>
+            }
+          }
+          @case ('aed') {
+            @if (sel.aed; as aed) {
+              <dl class="drawer-dl">
+                <dt>{{ t.resourceType }}</dt><dd>{{ aed.resourceType }}</dd>
+                <dt>{{ t.availability }}</dt><dd>{{ labelFor(aed.availabilityStatus) }}</dd>
+                <dt>{{ t.verifiedLabel }}</dt><dd>{{ aed.verified ? t.verifiedYes : t.verifiedNo }}</dd>
+              </dl>
+              <div class="drawer-actions">
+                <button type="button" class="btn-sm btn-primary" (click)="requestRouteToMarker(sel)">{{ t.mapRouteCompute }}</button>
+              </div>
+            }
+          }
+          @case ('ambulance') {
+            @if (sel.ambulance; as amb) {
+              <dl class="drawer-dl">
+                <dt>{{ t.callSign }}</dt><dd><strong>{{ amb.callSign }}</strong></dd>
+                <dt>{{ t.opStatus }}</dt><dd>{{ labelFor(amb.status) }}</dd>
+              </dl>
+            }
+          }
+          @case ('pharmacy') {
+            @if (sel.pharmacy; as ph) {
+              <dl class="drawer-dl">
+                <dt>{{ t.colAddress }}</dt><dd>{{ ph.address }}</dd>
+                <dt>{{ t.status }}</dt><dd>{{ ph.openingHours ?? '—' }}</dd>
+              </dl>
+              <div class="drawer-actions">
+                <button type="button" class="btn-sm btn-primary" (click)="requestRouteToMarker(sel)">{{ t.mapRouteCompute }}</button>
+              </div>
+            }
+          }
+          @case ('bloodBank') {
+            @if (sel.bloodBank; as bb) {
+              <dl class="drawer-dl">
+                <dt>{{ t.colAddress }}</dt><dd>{{ bb.address }}</dd>
+              </dl>
+              <div class="drawer-actions">
+                <button type="button" class="btn-sm btn-primary" (click)="requestRouteToMarker(sel)">{{ t.mapRouteCompute }}</button>
+              </div>
+            }
+          }
+          @case ('laboratory') {
+            @if (sel.laboratory; as lab) {
+              <dl class="drawer-dl">
+                <dt>{{ t.colAddress }}</dt><dd>{{ lab.address }}</dd>
+              </dl>
+              <div class="drawer-actions">
+                <button type="button" class="btn-sm btn-primary" (click)="requestRouteToMarker(sel)">{{ t.mapRouteCompute }}</button>
+              </div>
+            }
+          }
+          @case ('provider') {
+            @if (sel.provider; as doc) {
+              <dl class="drawer-dl">
+                <dt>{{ t.specialties }}</dt><dd>{{ doc.specialty ?? doc.providerType }}</dd>
+                <dt>{{ t.colAddress }}</dt><dd>{{ doc.address }}</dd>
+                <dt>{{ t.availability }}</dt><dd>{{ doc.onDuty ? t.available : t.unavailable }}</dd>
+              </dl>
+              <div class="drawer-actions">
+                <button type="button" class="btn-sm btn-primary" (click)="requestRouteToMarker(sel)">{{ t.mapRouteCompute }}</button>
+              </div>
+            }
+          }
+        }
+      </aside>
+    }
+  </div>
+</section>

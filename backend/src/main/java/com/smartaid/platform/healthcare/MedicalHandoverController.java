@@ -17,53 +17,53 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api")
 public class MedicalHandoverController {
-    private final HealthcareService healthcare;
+    private final MedicalHandoverService handoverService;
 
-    public MedicalHandoverController(HealthcareService healthcare) {
-        this.healthcare = healthcare;
+    public MedicalHandoverController(MedicalHandoverService handoverService) {
+        this.handoverService = handoverService;
     }
 
     @PostMapping("/handovers")
     @PreAuthorize("hasAnyRole('EMS', 'ADMIN')")
-    public ResponseEntity<MedicalHandover> createHandover(
+    public ResponseEntity<HealthcareDtos.MedicalHandoverResponse> createHandover(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreateHandoverRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.createHandover(AuthContextHelper.userId(auth), request));
+                .body(handoverService.createHandover(AuthContextHelper.userId(auth), request));
     }
 
     @GetMapping("/handovers/pending")
     @PreAuthorize("hasAnyRole('HOSPITAL', 'EMS', 'DOCTOR', 'ADMIN')")
-    public List<MedicalHandover> pendingHandovers() {
-        return healthcare.pendingHandovers();
+    public List<HealthcareDtos.MedicalHandoverResponse> pendingHandovers(Authentication auth) {
+        return handoverService.pendingHandovers(auth);
     }
 
     @GetMapping("/handovers/{handoverId}")
     @PreAuthorize("hasAnyRole('HOSPITAL', 'EMS', 'DOCTOR', 'ADMIN')")
-    public MedicalHandover getHandover(@PathVariable UUID handoverId) {
-        return healthcare.getHandover(handoverId);
+    public HealthcareDtos.MedicalHandoverResponse getHandover(Authentication auth, @PathVariable UUID handoverId) {
+        return handoverService.getHandover(auth, handoverId);
     }
 
     @GetMapping("/handovers/incident/{incidentId}")
     @PreAuthorize("hasAnyRole('HOSPITAL', 'EMS', 'DOCTOR', 'ADMIN')")
-    public MedicalHandover getByIncident(@PathVariable UUID incidentId) {
-        return healthcare.getHandoverByIncident(incidentId);
+    public HealthcareDtos.MedicalHandoverResponse getByIncident(Authentication auth, @PathVariable UUID incidentId) {
+        return handoverService.getHandoverByIncident(auth, incidentId);
     }
 
     @GetMapping("/incidents/{incidentId}/handover")
     @PreAuthorize("hasAnyRole('HOSPITAL', 'EMS', 'DOCTOR', 'ADMIN')")
-    public MedicalHandover getByIncidentAlias(@PathVariable UUID incidentId) {
-        return healthcare.getHandoverByIncident(incidentId);
+    public HealthcareDtos.MedicalHandoverResponse getByIncidentAlias(Authentication auth, @PathVariable UUID incidentId) {
+        return handoverService.getHandoverByIncident(auth, incidentId);
     }
 
     @PostMapping("/handovers/{handoverId}/acknowledge")
     @PreAuthorize("hasAnyRole('HOSPITAL', 'DOCTOR', 'ADMIN')")
-    public MedicalHandover acknowledge(
+    public HealthcareDtos.MedicalHandoverResponse acknowledge(
             Authentication auth,
             @PathVariable UUID handoverId,
             @Valid @RequestBody HealthcareDtos.AcknowledgeHandoverRequest request
     ) {
-        return healthcare.acknowledgeHandover(AuthContextHelper.userId(auth), handoverId, request.receivingStaffName());
+        return handoverService.acknowledgeHandover(auth, handoverId, request.receivingStaffName());
     }
 }

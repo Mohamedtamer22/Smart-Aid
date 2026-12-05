@@ -1,6 +1,6 @@
 package com.smartaid.platform.admin;
 
-import com.smartaid.platform.smarter.Hospital;
+import com.smartaid.platform.smarter.HospitalDtos;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -68,17 +68,33 @@ public class AdminController {
     }
 
     @PostMapping("/hospitals")
-    public ResponseEntity<Hospital> createHospital(
+    public ResponseEntity<HospitalDtos.HospitalResponse> createHospital(
         @Valid @RequestBody AdminDtos.CreateHospitalRequest request,
         Authentication authentication
     ) {
         UUID adminId = (UUID) authentication.getPrincipal();
-        Hospital created = admin.createHospital(adminId, request);
+        HospitalDtos.HospitalResponse created = admin.createHospital(adminId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @GetMapping("/audit-logs")
     public List<AdminDtos.AuditLogEntry> listAuditLogs() {
         return admin.listAuditLogs();
+    }
+
+    @GetMapping("/organizations/pending")
+    public List<AdminDtos.PendingOrganizationItem> listPendingOrganizations() {
+        return admin.listPendingOrganizations();
+    }
+
+    @PostMapping("/organizations/{orgType}/{id}/verify")
+    public AdminDtos.VerifyOrganizationResponse verifyOrganization(
+        @PathVariable String orgType,
+        @PathVariable UUID id,
+        @Valid @RequestBody AdminDtos.VerifyOrganizationRequest request,
+        Authentication authentication
+    ) {
+        UUID adminId = (UUID) authentication.getPrincipal();
+        return admin.verifyOrganization(adminId, orgType, id, request);
     }
 }

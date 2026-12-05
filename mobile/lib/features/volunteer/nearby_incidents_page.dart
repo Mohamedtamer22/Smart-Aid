@@ -1,9 +1,12 @@
+import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
+import '../map/live_map_page.dart';
 import 'volunteer_controller.dart';
 import 'volunteer_repository.dart';
 
@@ -17,6 +20,25 @@ class NearbyIncidentsPage extends ConsumerStatefulWidget {
 
 class _NearbyIncidentsPageState extends ConsumerState<NearbyIncidentsPage> {
   String? _acceptingId;
+  Timer? _syncTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _syncTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted && _acceptingId == null) {
+          ref.invalidate(nearbyVolunteerIncidentsProvider);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
 
   Future<void> _accept(VolunteerIncident incident) async {
     setState(() => _acceptingId = incident.id);
@@ -52,7 +74,18 @@ class _NearbyIncidentsPageState extends ConsumerState<NearbyIncidentsPage> {
     final l = AppLocalizations.of(context);
     final incidents = ref.watch(nearbyVolunteerIncidentsProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(l.text('nearbyEmergencies'))),
+      appBar: AppBar(
+        title: Text(l.text('nearbyEmergencies')),
+        actions: [
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),
+            ),
+            icon: const Icon(Icons.map_outlined),
+            tooltip: l.text('liveMap'),
+          ),
+        ],
+      ),
       body: incidents.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, _) => Center(

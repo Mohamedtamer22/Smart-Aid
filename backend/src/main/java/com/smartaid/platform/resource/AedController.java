@@ -22,11 +22,13 @@ public class AedController {
     }
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public List<ResourceDtos.AedResponse> listVerified() {
         return aeds.findByVerifiedTrue().stream().map(this::toResponse).toList();
     }
 
     @GetMapping("/nearby")
+    @PreAuthorize("isAuthenticated()")
     public List<ResourceDtos.AedResponse> nearby(
         @RequestParam double lat,
         @RequestParam double lng,

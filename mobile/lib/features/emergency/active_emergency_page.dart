@@ -1,11 +1,21 @@
+import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
+import 'package:stomp_dart_client/stomp_dart_client.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../core/network/api_client.dart';
+import '../../core/network/incident_socket.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
+import '../../shared/widgets/smart_aid_map_view.dart';
 import '../incidents/incidents_controller.dart';
+import '../map/live_map_page.dart';
+import '../map/map_controller.dart';
+import '../map/map_models.dart';
+import '../resources/resource_controller.dart';
+import '../resources/resource_repository.dart';
 import 'emergency_presenter.dart';
 import 'emergency_repository.dart';
 import 'sos_controller.dart';
@@ -20,8 +30,57 @@ class ActiveEmergencyPage extends ConsumerStatefulWidget {
 
 class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
   bool _cancelling = false;
-  bool get _canCancel =>
-      widget.incident.status == 'NEW' || widget.incident.status == 'SEARCHING';
+  Timer? _syncTimer;
+  StompClient? _stompClient;
+  MapRouteResult? _hospitalRoute;
+  String? _routedHospitalId;
+
+  bool _canCancelStatus(String status) =>
+      status == 'NEW' || status == 'SEARCHING';
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _startRealtimeSync();
+    }
+  }
+
+  Future<void> _startRealtimeSync() async {
+    _syncTimer = Timer.periodic(
+      const Duration(seconds: 6),
+      (_) => _refreshIncident(),
+    );
+    try {
+      final token = await ref.read(tokenStoreProvider).readAccess();
+      if (!mounted || token == null || token.isEmpty) return;
+      _stompClient =
+          ref
+              .read(incidentSocketProvider)
+              .subscribeIncident(
+                accessToken: token,
+                incidentId: widget.incident.id,
+                onUpdate: _refreshIncident,
+              )
+            ..activate();
+    } catch (_) {
+      // Periodic polling remains active if WebSocket handshake fails.
+    }
+  }
+
+  void _refreshIncident() {
+    if (!mounted) return;
+    ref.invalidate(incidentDetailProvider(widget.incident.id));
+    ref.invalidate(myIncidentsProvider);
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    _stompClient?.deactivate();
+    super.dispose();
+  }
+
   Future<void> _cancel() async {
     final l = AppLocalizations.of(context);
     final approved = await showDialog<bool>(
@@ -66,18 +125,145 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
     }
   }
 
+  void _maybeFetchHospitalRoute(
+    EmergencyIncident incident,
+    HospitalResource? hospital,
+  ) {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    if (hospital == null || _routedHospitalId == hospital.id) return;
+    _routedHospitalId = hospital.id;
+    ref
+        .read(mapRepositoryProvider)
+        .fetchRoute(
+          fromLat: incident.latitude,
+          fromLon: incident.longitude,
+          toLat: hospital.latitude,
+          toLon: hospital.longitude,
+        )
+        .then((route) {
+          if (mounted) setState(() => _hospitalRoute = route);
+        })
+        .catchError((_) {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final point = LatLng(widget.incident.latitude, widget.incident.longitude);
     final details = ref.watch(incidentDetailProvider(widget.incident.id));
+    final liveIncident = details.value?.incident ?? widget.incident;
+    final canCancel = _canCancelStatus(liveIncident.status);
+    final hospitals = liveIncident.assignedHospitalId != null &&
+            !Platform.environment.containsKey('FLUTTER_TEST')
+        ? ref.watch(verifiedHospitalsProvider).value
+        : null;
+    HospitalResource? selectedHospital;
+    if (hospitals != null && liveIncident.assignedHospitalId != null) {
+      for (final h in hospitals) {
+        if (h.id == liveIncident.assignedHospitalId) {
+          selectedHospital = h;
+          break;
+        }
+      }
+    }
+    _maybeFetchHospitalRoute(liveIncident, selectedHospital);
+
+    final ambulances = liveIncident.assignedAmbulanceId != null &&
+            !Platform.environment.containsKey('FLUTTER_TEST')
+        ? ref.watch(ambulancesProvider).value
+        : null;
+    AmbulanceResource? selectedAmbulance;
+    if (ambulances != null && liveIncident.assignedAmbulanceId != null) {
+      for (final a in ambulances) {
+        if (a.id == liveIncident.assignedAmbulanceId) {
+          selectedAmbulance = a;
+          break;
+        }
+      }
+    }
+
+    final polylines = <gmap.Polyline>{
+      if (_hospitalRoute != null && _hospitalRoute!.coordinates.length >= 2)
+        gmap.Polyline(
+          polylineId: const gmap.PolylineId('active_hospital_route'),
+          color: AppTheme.blue,
+          width: 4,
+          points: _hospitalRoute!.coordinates
+              .map((c) => gmap.LatLng(c.latitude, c.longitude))
+              .toList(),
+        ),
+    };
+
+    final mapMarkers = <SmartAidMapMarker>[
+      SmartAidMapMarker(
+        id: liveIncident.id,
+        latitude: liveIncident.latitude,
+        longitude: liveIncident.longitude,
+        title: emergencyTypeLabel(l, liveIncident.emergencyType),
+        subtitle: incidentStatusLabel(l, liveIncident.status),
+        kind: SmartAidMarkerKind.incident,
+        badgeText: liveIncident.priority,
+        priority: liveIncident.priority == 'CRITICAL'
+            ? EmergencyMarkerPriority.critical
+            : liveIncident.priority == 'HIGH'
+            ? EmergencyMarkerPriority.high
+            : EmergencyMarkerPriority.standard,
+      ),
+      if (selectedHospital != null)
+        SmartAidMapMarker(
+          id: 'hosp_${selectedHospital.id}',
+          latitude: selectedHospital.latitude,
+          longitude: selectedHospital.longitude,
+          title: selectedHospital.name,
+          kind: SmartAidMarkerKind.hospital,
+          isHospital: true,
+        ),
+      if (selectedAmbulance?.latitude != null &&
+          selectedAmbulance?.longitude != null)
+        SmartAidMapMarker(
+          id: 'amb_${selectedAmbulance!.id}',
+          latitude: selectedAmbulance.latitude!,
+          longitude: selectedAmbulance.longitude!,
+          title: selectedAmbulance.callSign,
+          subtitle: selectedAmbulance.status,
+          kind: SmartAidMarkerKind.ambulance,
+        ),
+      for (final responder
+          in details.value?.responders ?? const <EmergencyResponder>[])
+        if (responder.hasCoordinates)
+          SmartAidMapMarker(
+            id: 'resp_${responder.volunteerId}',
+            latitude: responder.latitude!,
+            longitude: responder.longitude!,
+            title: responder.displayName,
+            subtitle: '${responder.status} • ETA ${responder.etaMinutes}m',
+            kind: SmartAidMarkerKind.responder,
+            isResponder: true,
+            badgeText: responder.taskType,
+          ),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: Text(l.text('emergencyActive')),
         actions: [
           IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => LiveMapPage(
+                  initialFocusLat: liveIncident.latitude,
+                  initialFocusLon: liveIncident.longitude,
+                  initialFocusLabel: emergencyTypeLabel(
+                    l,
+                    liveIncident.emergencyType,
+                  ),
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.map_outlined),
+            tooltip: l.text('openFullMap'),
+          ),
+          IconButton(
             onPressed: () =>
-                ref.invalidate(incidentDetailProvider(widget.incident.id)),
+                ref.invalidate(incidentDetailProvider(liveIncident.id)),
             icon: const Icon(Icons.refresh),
             tooltip: l.text('refresh'),
           ),
@@ -88,57 +274,38 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
           children: [
             QaHeroCard(
               eyebrow: l.text('emergencyActive'),
-              title: _headline(l, widget.incident.status),
+              title: _headline(l, liveIncident.status),
               message: l.text('confirmed'),
               icon: Icons.verified_rounded,
-              color: _headerColor(widget.incident.status),
+              color: _headerColor(liveIncident.status),
             ),
             const SizedBox(height: 16),
-            Container(
+            SmartAidMapView(
+              centerLatitude: liveIncident.latitude,
+              centerLongitude: liveIncident.longitude,
               height: 230,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppTheme.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.deepNavy.withValues(alpha: 0.06),
-                    blurRadius: 16,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: FlutterMap(
-                  options: MapOptions(
-                    initialCenter: point,
-                    initialZoom: 15,
-                    interactionOptions: const InteractionOptions(
-                      flags: InteractiveFlag.all,
+              showFilters: true,
+              markers: mapMarkers,
+              polylines: polylines,
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => LiveMapPage(
+                      initialFocusLat: liveIncident.latitude,
+                      initialFocusLon: liveIncident.longitude,
+                      initialFocusLabel: emergencyTypeLabel(
+                        l,
+                        liveIncident.emergencyType,
+                      ),
                     ),
                   ),
-                  children: [
-                    TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'com.smartaid.mobile',
-                    ),
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: point,
-                          width: 52,
-                          height: 52,
-                          child: const Icon(
-                            Icons.location_on,
-                            color: AppTheme.emergencyRed,
-                            size: 46,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
                 ),
+                icon: const Icon(Icons.open_in_full_rounded, size: 16),
+                label: Text(l.text('openFullMap')),
               ),
             ),
             const SizedBox(height: 16),
@@ -149,8 +316,8 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
                     context,
                     l.text('status'),
                     StatusPill(
-                      label: incidentStatusLabel(l, widget.incident.status),
-                      color: _headerColor(widget.incident.status),
+                      label: incidentStatusLabel(l, liveIncident.status),
+                      color: _headerColor(liveIncident.status),
                     ),
                   ),
                   const Divider(height: 22),
@@ -158,18 +325,69 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
                     context,
                     l.text('priority'),
                     StatusPill(
-                      label: priorityLabel(l, widget.incident.priority),
-                      color: priorityColor(widget.incident.priority),
+                      label: priorityLabel(l, liveIncident.priority),
+                      color: priorityColor(liveIncident.priority),
                     ),
                   ),
                   const Divider(height: 22),
                   _detail(
                     context,
                     l.text('exactLocation'),
-                    '${widget.incident.latitude.toStringAsFixed(5)}, ${widget.incident.longitude.toStringAsFixed(5)}',
+                    '${liveIncident.latitude.toStringAsFixed(5)}, ${liveIncident.longitude.toStringAsFixed(5)}',
                   ),
                   const Divider(height: 22),
-                  _detail(context, l.text('incidentId'), widget.incident.id),
+                  _detail(context, l.text('incidentId'), liveIncident.id),
+                  if (liveIncident.notes != null &&
+                      liveIncident.notes!.trim().isNotEmpty) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('emergencyNotes'),
+                      liveIncident.notes!,
+                    ),
+                  ],
+                  if (liveIncident.assignedAmbulanceId != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('assignedAmbulance'),
+                      selectedAmbulance?.callSign ??
+                          liveIncident.assignedAmbulanceId!,
+                    ),
+                  ],
+                  if (liveIncident.etaToSceneMinutes != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('etaToScene'),
+                      '${liveIncident.etaToSceneMinutes} ${l.text('minutes')}',
+                    ),
+                  ],
+                  if (liveIncident.assignedHospitalId != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('selectedHospital'),
+                      selectedHospital?.name ??
+                          liveIncident.assignedHospitalId!,
+                    ),
+                  ],
+                  if (liveIncident.etaToHospitalMinutes != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('etaToHospital'),
+                      '${liveIncident.etaToHospitalMinutes} ${l.text('minutes')}',
+                    ),
+                  ],
+                  if (liveIncident.assignedDoctorId != null) ...[
+                    const Divider(height: 22),
+                    _detail(
+                      context,
+                      l.text('assignedDoctor'),
+                      liveIncident.assignedDoctorId!,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -197,7 +415,11 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (int i = 0; i < detail.responders.length; i++) ...[
+                          for (
+                            int i = 0;
+                            i < detail.responders.length;
+                            i++
+                          ) ...[
                             if (i > 0) const Divider(height: 20),
                             _ResponderTile(responder: detail.responders[i]),
                           ],
@@ -217,7 +439,7 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
               l.text('disclaimer'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (_canCancel) ...[
+            if (canCancel) ...[
               const SizedBox(height: 16),
               OutlinedButton.icon(
                 onPressed: _cancelling ? null : _cancel,
@@ -358,25 +580,25 @@ class _ResponderTile extends StatelessWidget {
   final EmergencyResponder responder;
 
   String _taskLabel(AppLocalizations l, String taskType) => switch (taskType) {
-        'PRIMARY_RESPONSE' => l.text('taskPrimaryResponse'),
-        'TRIAGE_CPR_SUPPORT' => l.text('taskTriageCprSupport'),
-        'AED_CROWD_CONTROL' => l.text('taskAedCrowdControl'),
-        _ => taskType,
-      };
+    'PRIMARY_RESPONSE' => l.text('taskPrimaryResponse'),
+    'TRIAGE_CPR_SUPPORT' => l.text('taskTriageCprSupport'),
+    'AED_CROWD_CONTROL' => l.text('taskAedCrowdControl'),
+    _ => taskType,
+  };
 
   Color _taskColor(String taskType) => switch (taskType) {
-        'PRIMARY_RESPONSE' => AppTheme.emergencyRed,
-        'TRIAGE_CPR_SUPPORT' => Colors.orange,
-        'AED_CROWD_CONTROL' => Colors.blue,
-        _ => Colors.teal,
-      };
+    'PRIMARY_RESPONSE' => AppTheme.emergencyRed,
+    'TRIAGE_CPR_SUPPORT' => Colors.orange,
+    'AED_CROWD_CONTROL' => Colors.blue,
+    _ => Colors.teal,
+  };
 
   IconData _taskIcon(String taskType) => switch (taskType) {
-        'PRIMARY_RESPONSE' => Icons.health_and_safety,
-        'TRIAGE_CPR_SUPPORT' => Icons.favorite,
-        'AED_CROWD_CONTROL' => Icons.electric_bolt,
-        _ => Icons.person_pin,
-      };
+    'PRIMARY_RESPONSE' => Icons.health_and_safety,
+    'TRIAGE_CPR_SUPPORT' => Icons.favorite,
+    'AED_CROWD_CONTROL' => Icons.electric_bolt,
+    _ => Icons.person_pin,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -401,9 +623,9 @@ class _ResponderTile extends StatelessWidget {
             children: [
               Text(
                 responder.volunteerName,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 4),
               Wrap(
@@ -412,8 +634,10 @@ class _ResponderTile extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
@@ -433,6 +657,16 @@ class _ResponderTile extends StatelessWidget {
                   ),
                 ],
               ),
+              if (responder.taskNotes != null &&
+                  responder.taskNotes!.trim().isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  responder.taskNotes!,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: AppTheme.textMuted),
+                ),
+              ],
             ],
           ),
         ),
@@ -452,16 +686,17 @@ class _ResponderTile extends StatelessWidget {
                 Text(
                   '${responder.etaMinutes}m',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.navy,
-                      ),
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.navy,
+                  ),
                 ),
               ],
             ),
             Text(
               'ETA',
-              style:
-                  Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 10),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(fontSize: 10),
             ),
           ],
         ),

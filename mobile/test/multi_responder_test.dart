@@ -46,140 +46,150 @@ void main() {
       expect(restored.etaMinutes, 3);
     });
 
-    test('EmergencyIncidentDetail correctly parses list of assigned responders', () {
-      final json = {
-        'incident': {
-          'id': 'INC-MR-001',
-          'emergencyType': 'CARDIAC',
-          'status': 'RESPONDER_ASSIGNED',
-          'priority': 'CRITICAL',
-          'location': {'latitude': 30.0444, 'longitude': 31.2357},
-          'createdAt': DateTime.now().toIso8601String(),
-        },
-        'timeline': [
-          {
-            'status': 'SEARCHING',
-            'reason': 'Looking for nearby responders',
-            'occurredAt': DateTime.now().subtract(const Duration(minutes: 5)).toIso8601String(),
+    test(
+      'EmergencyIncidentDetail correctly parses list of assigned responders',
+      () {
+        final json = {
+          'incident': {
+            'id': 'INC-MR-001',
+            'emergencyType': 'CARDIAC',
+            'status': 'RESPONDER_ASSIGNED',
+            'priority': 'CRITICAL',
+            'location': {'latitude': 30.0444, 'longitude': 31.2357},
+            'createdAt': DateTime.now().toIso8601String(),
           },
-        ],
-        'responders': [
-          {
-            'volunteerId': 'VOL-001',
-            'volunteerName': 'Ahmed Hassan',
-            'taskType': 'PRIMARY_RESPONSE',
-            'responseStatus': 'ACCEPTED',
-            'etaMinutes': 4,
-          },
-          {
-            'volunteerId': 'VOL-002',
-            'volunteerName': 'Sarah Mansour',
-            'taskType': 'TRIAGE_CPR_SUPPORT',
-            'responseStatus': 'ACCEPTED',
-            'etaMinutes': 6,
-          },
-          {
-            'volunteerId': 'VOL-003',
-            'volunteerName': 'Mahmoud Ali',
-            'taskType': 'AED_CROWD_CONTROL',
-            'responseStatus': 'ACCEPTED',
-            'etaMinutes': 7,
-          },
-        ],
-      };
+          'timeline': [
+            {
+              'status': 'SEARCHING',
+              'reason': 'Looking for nearby responders',
+              'occurredAt': DateTime.now()
+                  .subtract(const Duration(minutes: 5))
+                  .toIso8601String(),
+            },
+          ],
+          'responders': [
+            {
+              'volunteerId': 'VOL-001',
+              'volunteerName': 'Ahmed Hassan',
+              'taskType': 'PRIMARY_RESPONSE',
+              'responseStatus': 'ACCEPTED',
+              'etaMinutes': 4,
+            },
+            {
+              'volunteerId': 'VOL-002',
+              'volunteerName': 'Sarah Mansour',
+              'taskType': 'TRIAGE_CPR_SUPPORT',
+              'responseStatus': 'ACCEPTED',
+              'etaMinutes': 6,
+            },
+            {
+              'volunteerId': 'VOL-003',
+              'volunteerName': 'Mahmoud Ali',
+              'taskType': 'AED_CROWD_CONTROL',
+              'responseStatus': 'ACCEPTED',
+              'etaMinutes': 7,
+            },
+          ],
+        };
 
-      final detail = EmergencyIncidentDetail.fromJson(json);
-      expect(detail.incident.id, 'INC-MR-001');
-      expect(detail.responders.length, 3);
-      expect(detail.responders[0].volunteerName, 'Ahmed Hassan');
-      expect(detail.responders[0].taskType, 'PRIMARY_RESPONSE');
-      expect(detail.responders[1].volunteerName, 'Sarah Mansour');
-      expect(detail.responders[1].taskType, 'TRIAGE_CPR_SUPPORT');
-      expect(detail.responders[2].volunteerName, 'Mahmoud Ali');
-      expect(detail.responders[2].taskType, 'AED_CROWD_CONTROL');
-    });
+        final detail = EmergencyIncidentDetail.fromJson(json);
+        expect(detail.incident.id, 'INC-MR-001');
+        expect(detail.responders.length, 3);
+        expect(detail.responders[0].volunteerName, 'Ahmed Hassan');
+        expect(detail.responders[0].taskType, 'PRIMARY_RESPONSE');
+        expect(detail.responders[1].volunteerName, 'Sarah Mansour');
+        expect(detail.responders[1].taskType, 'TRIAGE_CPR_SUPPORT');
+        expect(detail.responders[2].volunteerName, 'Mahmoud Ali');
+        expect(detail.responders[2].taskType, 'AED_CROWD_CONTROL');
+      },
+    );
   });
 
   group('Multi-Responder UI Rendering', () {
-    testWidgets('ActiveEmergencyPage renders Assigned Emergency Responders card', (tester) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+    testWidgets(
+      'ActiveEmergencyPage renders Assigned Emergency Responders card',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      final incident = EmergencyIncident(
-        id: 'INC-UI-01',
-        emergencyType: 'CARDIAC',
-        status: 'RESPONDER_ASSIGNED',
-        priority: 'CRITICAL',
-        latitude: 30.0444,
-        longitude: 31.2357,
-        createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
-      );
+        final incident = EmergencyIncident(
+          id: 'INC-UI-01',
+          emergencyType: 'CARDIAC',
+          status: 'RESPONDER_ASSIGNED',
+          priority: 'CRITICAL',
+          latitude: 30.0444,
+          longitude: 31.2357,
+          createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
+        );
 
-      final detail = EmergencyIncidentDetail(
-        incident: incident,
-        timeline: [
-          IncidentTimelineEvent(
-            status: 'SEARCHING',
-            reason: 'Searching for nearby responders',
-            occurredAt: DateTime.now().subtract(const Duration(minutes: 5)),
-          ),
-        ],
-        responders: const [
-          EmergencyResponder(
-            volunteerId: 'VOL-001',
-            volunteerName: 'Ahmed Hassan',
-            taskType: 'PRIMARY_RESPONSE',
-            responseStatus: 'ACCEPTED',
-            etaMinutes: 4,
-          ),
-          EmergencyResponder(
-            volunteerId: 'VOL-002',
-            volunteerName: 'Sarah Mansour',
-            taskType: 'TRIAGE_CPR_SUPPORT',
-            responseStatus: 'ACCEPTED',
-            etaMinutes: 6,
-          ),
-        ],
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            incidentDetailProvider('INC-UI-01').overrideWith(
-              (ref) => Future.value(detail),
+        final detail = EmergencyIncidentDetail(
+          incident: incident,
+          timeline: [
+            IncidentTimelineEvent(
+              status: 'SEARCHING',
+              reason: 'Searching for nearby responders',
+              occurredAt: DateTime.now().subtract(const Duration(minutes: 5)),
             ),
           ],
-          child: MaterialApp(
-            theme: AppTheme.build(),
-            locale: const Locale('en'),
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: const [
-              AppLocalizationsDelegate(),
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
+          responders: const [
+            EmergencyResponder(
+              volunteerId: 'VOL-001',
+              volunteerName: 'Ahmed Hassan',
+              taskType: 'PRIMARY_RESPONSE',
+              responseStatus: 'ACCEPTED',
+              etaMinutes: 4,
+            ),
+            EmergencyResponder(
+              volunteerId: 'VOL-002',
+              volunteerName: 'Sarah Mansour',
+              taskType: 'TRIAGE_CPR_SUPPORT',
+              responseStatus: 'ACCEPTED',
+              etaMinutes: 6,
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              incidentDetailProvider(
+                'INC-UI-01',
+              ).overrideWith((ref) => Future.value(detail)),
             ],
-            home: ActiveEmergencyPage(incident: incident),
+            child: MaterialApp(
+              theme: AppTheme.build(),
+              locale: const Locale('en'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizationsDelegate(),
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              home: ActiveEmergencyPage(incident: incident),
+            ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      expect(find.text('Assigned Emergency Responders'), findsOneWidget);
-      expect(find.text('Ahmed Hassan'), findsOneWidget);
-      expect(find.text('Primary Response'), findsOneWidget);
-      expect(find.text('Sarah Mansour'), findsOneWidget);
-      expect(find.text('CPR & Triage Support'), findsOneWidget);
-      expect(find.text('4m'), findsOneWidget);
-      expect(find.text('6m'), findsOneWidget);
-    });
+        expect(find.text('Assigned Emergency Responders'), findsOneWidget);
+        expect(find.text('Ahmed Hassan'), findsOneWidget);
+        expect(find.text('Primary Response'), findsOneWidget);
+        expect(find.text('Sarah Mansour'), findsOneWidget);
+        expect(find.text('CPR & Triage Support'), findsOneWidget);
+        expect(find.text('4m'), findsOneWidget);
+        expect(find.text('6m'), findsOneWidget);
+      },
+    );
 
-    testWidgets('EmsDashboardPage opens multi-responder dispatch sheet', (tester) async {
+    testWidgets('EmsDashboardPage opens multi-responder dispatch sheet', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -200,12 +210,39 @@ void main() {
         ],
       );
 
+      const mockRecommendations = [
+        SmartDispatchRecommendation(
+          responderId: '11111111-1111-1111-1111-111111111111',
+          displayName: 'Ahmed Hassan',
+          score: 94.0,
+          etaMinutes: 4,
+          matchingSkills: ['CPR', 'FIRST_AID'],
+        ),
+        SmartDispatchRecommendation(
+          responderId: '22222222-2222-2222-2222-222222222222',
+          displayName: 'Sarah Mansour',
+          score: 89.0,
+          etaMinutes: 6,
+          matchingSkills: ['BLS', 'Triage'],
+        ),
+        SmartDispatchRecommendation(
+          responderId: '33333333-3333-3333-3333-333333333333',
+          displayName: 'Mahmoud Ali',
+          score: 85.0,
+          etaMinutes: 7,
+          matchingSkills: ['AED'],
+        ),
+      ];
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             emsDashboardProvider.overrideWith(
               (ref) => Future.value(mockDashboard),
             ),
+            smartDispatchRecommendationsProvider(
+              'INC-EMS-01',
+            ).overrideWith((ref) => Future.value(mockRecommendations)),
           ],
           child: MaterialApp(
             theme: AppTheme.build(),
@@ -225,7 +262,10 @@ void main() {
       await tester.pumpAndSettle();
 
       // Find the multi-responder dispatch button
-      final multiDispatchFinder = find.widgetWithText(OutlinedButton, 'Multi-Responder Dispatch');
+      final multiDispatchFinder = find.widgetWithText(
+        OutlinedButton,
+        'Multi-Responder Dispatch',
+      );
       expect(multiDispatchFinder, findsOneWidget);
 
       // Tap to open dispatch sheet

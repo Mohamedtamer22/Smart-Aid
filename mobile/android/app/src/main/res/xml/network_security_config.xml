@@ -1,14 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Permitted cleartext for local and on-premise development across all subnets -->
-    <base-config cleartextTrafficPermitted="true">
+    <!-- Release builds require HTTPS for public domains; only system CAs are trusted by default -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Local debug builds may trust user-installed certificates -->
+    <debug-overrides>
         <trust-anchors>
             <certificates src="system" />
             <certificates src="user" />
         </trust-anchors>
-    </base-config>
+    </debug-overrides>
 
-    <!-- Cleartext permitted ONLY for private local networks for offline/on-premise deployments -->
+    <!-- Cleartext permitted ONLY for localhost, emulator loopback, and private on-premise LAN hosts -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">localhost</domain>
         <domain includeSubdomains="true">127.0.0.1</domain>

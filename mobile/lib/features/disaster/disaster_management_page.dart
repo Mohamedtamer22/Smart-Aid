@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import 'disaster_controller.dart';
@@ -49,6 +50,12 @@ class _DisasterManagementPageState
       try {
         await ref.read(disasterRepositoryProvider).deactivate();
         await _refresh();
+      } on ApiFailure {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(l.text('networkError'))));
+        }
       } finally {
         if (mounted) setState(() => _working = false);
       }
@@ -101,6 +108,12 @@ class _DisasterManagementPageState
                 affectedArea: areaCtrl.text.trim(),
               );
           await _refresh();
+        } on ApiFailure {
+          if (mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(l.text('networkError'))));
+          }
         } finally {
           if (mounted) setState(() => _working = false);
         }
@@ -147,6 +160,12 @@ class _DisasterManagementPageState
             .read(disasterRepositoryProvider)
             .updateTriageTag(incident.id, selected);
         await _refresh();
+      } on ApiFailure {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(l.text('networkError'))));
+        }
       } finally {
         if (mounted) setState(() => _working = false);
       }
@@ -332,6 +351,17 @@ class _DisasterManagementPageState
                       ),
                     ),
                   ),
+                const SizedBox(height: 14),
+                QaCard(
+                  color: AppTheme.sky,
+                  child: Text(
+                    l.text('prototypeBannerGeneral'),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppTheme.navyBlue,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 24),
               ],
             ),

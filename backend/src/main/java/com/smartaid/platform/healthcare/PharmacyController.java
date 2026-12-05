@@ -20,100 +20,207 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api")
 public class PharmacyController {
-    private final HealthcareService healthcare;
+    private final PharmacyService pharmacyService;
 
-    public PharmacyController(HealthcareService healthcare) {
-        this.healthcare = healthcare;
+    public PharmacyController(PharmacyService pharmacyService) {
+        this.pharmacyService = pharmacyService;
     }
 
     @GetMapping("/pharmacies")
-    public List<Pharmacy> listPharmacies(@RequestParam(defaultValue = "false") boolean emergencySuppliesOnly) {
-        return healthcare.listPharmacies(emergencySuppliesOnly);
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.PharmacyResponse> listPharmacies(
+            @RequestParam(defaultValue = "false") boolean emergencySuppliesOnly
+    ) {
+        return pharmacyService.listPharmacies(emergencySuppliesOnly);
     }
 
     @GetMapping("/pharmacies/{pharmacyId}")
-    public Pharmacy getPharmacy(@PathVariable UUID pharmacyId) {
-        return healthcare.getPharmacy(pharmacyId);
+    @PreAuthorize("isAuthenticated()")
+    public HealthcareDtos.PharmacyResponse getPharmacy(@PathVariable UUID pharmacyId) {
+        return pharmacyService.getPharmacy(pharmacyId);
     }
 
     @PostMapping("/pharmacies")
     @PreAuthorize("hasAnyRole('ADMIN', 'PHARMACIST')")
-    public ResponseEntity<Pharmacy> createPharmacy(
+    public ResponseEntity<HealthcareDtos.PharmacyResponse> createPharmacy(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreatePharmacyRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.createPharmacy(AuthContextHelper.userId(auth), request));
+                .body(pharmacyService.createPharmacy(auth, request));
     }
 
     @GetMapping("/medicines")
-    public List<Medicine> listMedicines(
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.MedicineResponse> listMedicines(
             @RequestParam(required = false) String query,
             @RequestParam(defaultValue = "false") boolean emergencySuppliesOnly
     ) {
-        return healthcare.searchMedicines(query, emergencySuppliesOnly);
+        return pharmacyService.searchMedicines(query, emergencySuppliesOnly);
     }
 
     @GetMapping("/medicines/search")
-    public List<Medicine> searchMedicines(
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.MedicineResponse> searchMedicines(
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "false") boolean emergencySuppliesOnly
     ) {
-        return healthcare.searchMedicines(q, emergencySuppliesOnly);
+        return pharmacyService.searchMedicines(q, emergencySuppliesOnly);
+    }
+
+    @PostMapping("/medicines")
+    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    public ResponseEntity<HealthcareDtos.MedicineResponse> createMedicine(
+            Authentication auth,
+            @Valid @RequestBody HealthcareDtos.CreateMedicineRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pharmacyService.createMedicine(AuthContextHelper.userId(auth), request));
     }
 
     @GetMapping("/pharmacies/{pharmacyId}/inventory")
+    @PreAuthorize("isAuthenticated()")
     public List<HealthcareDtos.PharmacyInventoryItemResponse> getInventory(@PathVariable UUID pharmacyId) {
-        return healthcare.getPharmacyInventory(pharmacyId);
+        return pharmacyService.getPharmacyInventory(pharmacyId);
     }
 
     @PutMapping("/pharmacies/{pharmacyId}/inventory/{medicineId}")
     @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
-    public PharmacyInventory updateInventory(
+    public HealthcareDtos.PharmacyInventoryResponse updateInventory(
             Authentication auth,
             @PathVariable UUID pharmacyId,
             @PathVariable UUID medicineId,
             @Valid @RequestBody HealthcareDtos.UpdateInventoryRequest request
     ) {
-        return healthcare.updatePharmacyInventory(AuthContextHelper.userId(auth), pharmacyId, medicineId, request);
+        return pharmacyService.updatePharmacyInventory(auth, pharmacyId, medicineId, request);
     }
 
     @PostMapping("/pharmacies/orders")
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<MedicineOrder> placeOrder(
+    public ResponseEntity<HealthcareDtos.MedicineOrderResponse> placeOrder(
             Authentication auth,
             @Valid @RequestBody HealthcareDtos.CreateMedicineOrderRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(healthcare.placeMedicineOrder(AuthContextHelper.userId(auth), request));
+                .body(pharmacyService.placeMedicineOrder(AuthContextHelper.userId(auth), request));
     }
 
     @GetMapping("/pharmacies/orders/mine")
     @PreAuthorize("isAuthenticated()")
-    public List<MedicineOrder> myOrders(Authentication auth) {
-        return healthcare.myMedicineOrders(AuthContextHelper.userId(auth));
+    public List<HealthcareDtos.MedicineOrderResponse> myOrders(Authentication auth) {
+        return pharmacyService.myMedicineOrders(AuthContextHelper.userId(auth));
     }
 
     @GetMapping("/pharmacies/orders/pending")
     @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
-    public List<MedicineOrder> pendingOrders() {
-        return healthcare.pendingMedicineOrders();
+    public List<HealthcareDtos.MedicineOrderResponse> pendingOrders(Authentication auth) {
+        return pharmacyService.pendingMedicineOrders(auth);
+    }
+
+    @GetMapping("/pharmacies/{pharmacyId}/orders")
+    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    public List<HealthcareDtos.MedicineOrderResponse> pharmacyOrders(
+            Authentication auth,
+            @PathVariable UUID pharmacyId,
+            @RequestParam(required = false) String status
+    ) {
+        return pharmacyService.listPharmacyOrders(auth, pharmacyId, status);
     }
 
     @GetMapping("/pharmacies/orders/{orderId}")
     @PreAuthorize("isAuthenticated()")
-    public MedicineOrder getOrder(Authentication auth, @PathVariable UUID orderId) {
-        boolean privileged = AuthContextHelper.hasAnyRole(auth, "PHARMACIST", "ADMIN");
-        return healthcare.getMedicineOrder(orderId, AuthContextHelper.userId(auth), privileged);
+    public HealthcareDtos.MedicineOrderResponse getOrder(Authentication auth, @PathVariable UUID orderId) {
+        return pharmacyService.getMedicineOrder(auth, orderId);
     }
 
     @PatchMapping("/pharmacies/orders/{orderId}/status")
     @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
-    public MedicineOrder updateOrderStatus(
+    public HealthcareDtos.MedicineOrderResponse updateOrderStatus(
             Authentication auth,
             @PathVariable UUID orderId,
             @Valid @RequestBody HealthcareDtos.UpdateStatusRequest request
     ) {
-        return healthcare.updateMedicineOrderStatus(AuthContextHelper.userId(auth), orderId, request.status());
+        return pharmacyService.updateMedicineOrderStatus(auth, orderId, request);
+    }
+
+    @PostMapping("/pharmacies/orders/{orderId}/verify-prescription")
+    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    public HealthcareDtos.MedicineOrderResponse verifyPrescription(
+            Authentication auth,
+            @PathVariable UUID orderId,
+            @Valid @RequestBody HealthcareDtos.VerifyPrescriptionRequest request
+    ) {
+        return pharmacyService.verifyPrescription(auth, orderId, request);
+    }
+
+    @PostMapping("/medicine-donations")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<HealthcareDtos.MedicineDonationResponse> submitDonation(
+            Authentication auth,
+            @Valid @RequestBody HealthcareDtos.CreateMedicineDonationRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pharmacyService.submitMedicineDonation(AuthContextHelper.userId(auth), request));
+    }
+
+    @GetMapping("/medicine-donations/mine")
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.MedicineDonationResponse> myDonations(Authentication auth) {
+        return pharmacyService.myMedicineDonations(AuthContextHelper.userId(auth));
+    }
+
+    @GetMapping("/medicine-donations")
+    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    public List<HealthcareDtos.MedicineDonationResponse> listDonations(
+            Authentication auth,
+            @RequestParam(required = false) UUID pharmacyId,
+            @RequestParam(required = false) String status
+    ) {
+        return pharmacyService.listMedicineDonations(auth, pharmacyId, status);
+    }
+
+    @PatchMapping("/medicine-donations/{id}/review")
+    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    public HealthcareDtos.MedicineDonationResponse reviewDonation(
+            Authentication auth,
+            @PathVariable UUID id,
+            @Valid @RequestBody HealthcareDtos.ReviewMedicineDonationRequest request
+    ) {
+        return pharmacyService.reviewMedicineDonation(auth, id, request);
+    }
+
+    @PostMapping("/medicine-assistance-requests")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<HealthcareDtos.MedicineAssistanceResponse> createAssistanceRequest(
+            Authentication auth,
+            @Valid @RequestBody HealthcareDtos.CreateMedicineAssistanceRequest request
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pharmacyService.createAssistanceRequest(AuthContextHelper.userId(auth), request));
+    }
+
+    @GetMapping("/medicine-assistance-requests/mine")
+    @PreAuthorize("isAuthenticated()")
+    public List<HealthcareDtos.MedicineAssistanceResponse> myAssistanceRequests(Authentication auth) {
+        return pharmacyService.myAssistanceRequests(AuthContextHelper.userId(auth));
+    }
+
+    @GetMapping("/medicine-assistance-requests")
+    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    public List<HealthcareDtos.MedicineAssistanceResponse> listAssistanceRequests(
+            Authentication auth,
+            @RequestParam(required = false) String status
+    ) {
+        return pharmacyService.listAssistanceRequests(auth, status);
+    }
+
+    @PatchMapping("/medicine-assistance-requests/{id}/allocate")
+    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    public HealthcareDtos.MedicineAssistanceResponse allocateAssistance(
+            Authentication auth,
+            @PathVariable UUID id,
+            @Valid @RequestBody HealthcareDtos.AllocateAssistanceRequest request
+    ) {
+        return pharmacyService.allocateAssistanceRequest(auth, id, request);
     }
 }

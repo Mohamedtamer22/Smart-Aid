@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -37,6 +38,24 @@ public class MedicineOrder {
     @Column(name = "delivery_address")
     private String deliveryAddress;
 
+    @Column(name = "prescription_reference", length = 500)
+    private String prescriptionReference;
+
+    @Column(name = "prescription_verified", nullable = false)
+    private boolean prescriptionVerified = false;
+
+    @Column(name = "prescription_verified_by")
+    private UUID prescriptionVerifiedBy;
+
+    @Column(name = "prescription_verified_at")
+    private Instant prescriptionVerifiedAt;
+
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
+
+    @Column(name = "total_price", precision = 10, scale = 2)
+    private BigDecimal totalPrice;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -66,6 +85,18 @@ public class MedicineOrder {
     public void setOrderStatus(String orderStatus) { this.orderStatus = orderStatus; this.updatedAt = Instant.now(); }
     public boolean isDeliveryRequested() { return deliveryRequested; }
     public String getDeliveryAddress() { return deliveryAddress; }
+    public String getPrescriptionReference() { return prescriptionReference; }
+    public void setPrescriptionReference(String prescriptionReference) { this.prescriptionReference = prescriptionReference; }
+    public boolean isPrescriptionVerified() { return prescriptionVerified; }
+    public void setPrescriptionVerified(boolean prescriptionVerified) { this.prescriptionVerified = prescriptionVerified; }
+    public UUID getPrescriptionVerifiedBy() { return prescriptionVerifiedBy; }
+    public void setPrescriptionVerifiedBy(UUID prescriptionVerifiedBy) { this.prescriptionVerifiedBy = prescriptionVerifiedBy; }
+    public Instant getPrescriptionVerifiedAt() { return prescriptionVerifiedAt; }
+    public void setPrescriptionVerifiedAt(Instant prescriptionVerifiedAt) { this.prescriptionVerifiedAt = prescriptionVerifiedAt; }
+    public String getRejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
+    public BigDecimal getTotalPrice() { return totalPrice; }
+    public void setTotalPrice(BigDecimal totalPrice) { this.totalPrice = totalPrice; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

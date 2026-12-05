@@ -64,91 +64,38 @@ class ProfileRepository {
   ProfileRepository(this._api);
   final ApiClient _api;
 
-  static MedicalProfileData? _cachedMedicalProfile;
-  static List<EmergencyContactData>? _cachedContacts;
-
-  static const _defaultMedicalProfile = MedicalProfileData(
-    bloodType: 'O+',
-    allergies: 'None reported / لا توجد حساسية مسجلة',
-    medications: 'None / لا توجد',
-    emergencyNotes: 'Donor registered / مسجل كمتبرع',
-    sharingConsent: true,
-  );
-
-  static final List<EmergencyContactData> _defaultContacts = [
-    const EmergencyContactData(
-      id: 'c-01',
-      fullName: 'أحمد محمود (Ahmed Mahmoud)',
-      relationship: 'Brother / أخ',
-      phone: '+201012345678',
-      primary: true,
-    ),
-    const EmergencyContactData(
-      id: 'c-02',
-      fullName: 'د. سارة عادل (Dr. Sara Adel)',
-      relationship: 'Family Doctor / طبيب العائلة',
-      phone: '+201298765432',
-      primary: false,
-    ),
-  ];
-
-  MedicalProfileData cachedOrFallbackMedicalProfile() =>
-      _cachedMedicalProfile ?? _defaultMedicalProfile;
-
-  List<EmergencyContactData> cachedOrFallbackContacts() =>
-      _cachedContacts ?? _defaultContacts;
-
   Future<MedicalProfileData> medicalProfile() async {
     try {
       final r = await _api.get<Map<String, dynamic>>('/api/medical-profile');
-      final data = MedicalProfileData.fromJson(r.data!);
-      _cachedMedicalProfile = data;
-      return data;
+      return MedicalProfileData.fromJson(r.data!);
     } on DioException catch (e) {
-      final failure = ApiFailure.fromDio(e);
-      if (failure.isNetworkError) {
-        return cachedOrFallbackMedicalProfile();
-      }
-      throw failure;
+      throw ApiFailure.fromDio(e);
     }
   }
 
   Future<MedicalProfileData> saveMedicalProfile(
     MedicalProfileData value,
   ) async {
-    _cachedMedicalProfile = value;
     try {
       final r = await _api.put<Map<String, dynamic>>(
         '/api/medical-profile',
         data: value.toJson(),
       );
-      final data = MedicalProfileData.fromJson(r.data!);
-      _cachedMedicalProfile = data;
-      return data;
+      return MedicalProfileData.fromJson(r.data!);
     } on DioException catch (e) {
-      final failure = ApiFailure.fromDio(e);
-      if (failure.isNetworkError) {
-        return value;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(e);
     }
   }
 
   Future<List<EmergencyContactData>> contacts() async {
     try {
       final r = await _api.get<List<dynamic>>('/api/emergency-contacts');
-      final list = r.data!
+      return (r.data ?? const [])
           .cast<Map<String, dynamic>>()
           .map(EmergencyContactData.fromJson)
           .toList();
-      _cachedContacts = list;
-      return list;
     } on DioException catch (e) {
-      final failure = ApiFailure.fromDio(e);
-      if (failure.isNetworkError) {
-        return cachedOrFallbackContacts();
-      }
-      throw failure;
+      throw ApiFailure.fromDio(e);
     }
   }
 
@@ -163,46 +110,17 @@ class ProfileRepository {
               '/api/emergency-contacts/${value.id}',
               data: value.toJson(),
             );
-      final saved = EmergencyContactData.fromJson(r.data!);
-      _updateLocalContact(saved);
-      return saved;
+      return EmergencyContactData.fromJson(r.data!);
     } on DioException catch (e) {
-      final failure = ApiFailure.fromDio(e);
-      if (failure.isNetworkError) {
-        final fallback = EmergencyContactData(
-          id: value.id.isEmpty
-              ? 'local-${DateTime.now().millisecondsSinceEpoch}'
-              : value.id,
-          fullName: value.fullName,
-          relationship: value.relationship,
-          phone: value.phone,
-          primary: value.primary,
-        );
-        _updateLocalContact(fallback);
-        return fallback;
-      }
-      throw failure;
+      throw ApiFailure.fromDio(e);
     }
-  }
-
-  void _updateLocalContact(EmergencyContactData saved) {
-    final current = _cachedContacts ?? [..._defaultContacts];
-    final index = current.indexWhere((c) => c.id == saved.id);
-    if (index >= 0) {
-      current[index] = saved;
-    } else {
-      current.add(saved);
-    }
-    _cachedContacts = current;
   }
 
   Future<void> deleteContact(String id) async {
-    _cachedContacts?.removeWhere((c) => c.id == id);
     try {
       await _api.delete<void>('/api/emergency-contacts/$id');
     } on DioException catch (e) {
-      final failure = ApiFailure.fromDio(e);
-      if (!failure.isNetworkError) throw failure;
+      throw ApiFailure.fromDio(e);
     }
   }
 }

@@ -57,16 +57,29 @@ class SmartErRepository {
 
   Future<void> confirmDestination(
     String incidentId,
-    String hospitalName,
-  ) async {
+    String hospitalName, {
+    String? hospitalId,
+    int? etaMinutes,
+  }) async {
     try {
-      await _api.patch<Map<String, dynamic>>(
-        '/api/incidents/$incidentId/status',
-        data: {
-          'status': 'HOSPITAL_SELECTED',
-          'reason': 'Destination confirmed by EMS: $hospitalName',
-        },
-      );
+      if (hospitalId != null && hospitalId.isNotEmpty) {
+        await _api.post<Map<String, dynamic>>(
+          '/api/ems/incidents/$incidentId/select-hospital',
+          data: {
+            'hospitalId': hospitalId,
+            'etaMinutes': ?etaMinutes,
+            'reason': 'Destination confirmed by EMS: $hospitalName',
+          },
+        );
+      } else {
+        await _api.patch<Map<String, dynamic>>(
+          '/api/incidents/$incidentId/status',
+          data: {
+            'status': 'HOSPITAL_SELECTED',
+            'reason': 'Destination confirmed by EMS: $hospitalName',
+          },
+        );
+      }
     } on DioException catch (error) {
       throw ApiFailure.fromDio(error);
     }

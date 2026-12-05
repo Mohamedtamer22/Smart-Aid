@@ -26,6 +26,6 @@ public class HospitalPartnerController {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "HOSPITAL_REQUEST_NOT_FOUND",
                         "No hospital partner request was found for this account"));
         return new AuthDtos.HospitalPartnerStatusResponse(request.getOrganizationName(), request.getRegistrationNumber(),
-                request.getStatus(), request.getCreatedAt());
+                request.getStatus(), request.getCreatedAt(), request.getHospitalId());
     }
 }

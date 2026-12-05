@@ -22,7 +22,10 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
   final Map<int, int> _selectedAnswers = {};
   bool _submitting = false;
 
-  Future<void> _submit(String courseTitle, List<QuizQuestionItem> questions) async {
+  Future<void> _submit(
+    String courseTitle,
+    List<QuizQuestionItem> questions,
+  ) async {
     final l = AppLocalizations.of(context);
     if (_selectedAnswers.length < questions.length) {
       ScaffoldMessenger.of(
@@ -49,28 +52,35 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
 
       final session = ref.read(sessionControllerProvider).value;
       final userName =
-          (session?.displayName != null && session!.displayName.trim().isNotEmpty)
-              ? session.displayName
-              : 'Mohamed Tamer';
+          (session?.displayName != null &&
+              session!.displayName.trim().isNotEmpty)
+          ? session.displayName
+          : 'Mohamed Tamer';
 
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: Row(
             children: [
               Icon(
                 result.passed
                     ? Icons.workspace_premium_rounded
                     : Icons.warning_amber_rounded,
-                color: result.passed ? const Color(0xFFC5A059) : AppTheme.warning,
+                color: result.passed
+                    ? const Color(0xFFC5A059)
+                    : AppTheme.warning,
                 size: 28,
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   result.passed
-                      ? (l.isArabic ? 'تهانينا! تم اجتياز الاختبار بنجاح' : 'Congratulations! Quiz Passed')
+                      ? (l.isArabic
+                            ? 'تهانينا! تم اجتياز الاختبار بنجاح'
+                            : 'Congratulations! Quiz Passed')
                       : l.text('quizFailed'),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -84,7 +94,10 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: result.passed
                       ? const Color(0xFFE8F5E9)
@@ -95,7 +108,9 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
                   children: [
                     Icon(
                       result.passed ? Icons.check_circle : Icons.info_outline,
-                      color: result.passed ? AppTheme.success : AppTheme.warning,
+                      color: result.passed
+                          ? AppTheme.success
+                          : AppTheme.warning,
                       size: 20,
                     ),
                     const SizedBox(width: 8),
@@ -106,7 +121,9 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 16,
-                        color: result.passed ? AppTheme.success : AppTheme.warning,
+                        color: result.passed
+                            ? AppTheme.success
+                            : AppTheme.warning,
                       ),
                     ),
                   ],
@@ -133,7 +150,10 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
                       l.isArabic
                           ? 'عرض واستلام الشهادة المعتمدة 📜'
                           : 'View Official Certificate 📜',
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 13,
+                      ),
                     ),
                     onPressed: () {
                       Navigator.of(ctx).pop();
@@ -328,7 +348,9 @@ class _CourseDetailPageState extends ConsumerState<CourseDetailPage> {
               }),
               const SizedBox(height: 12),
               FilledButton(
-                onPressed: _submitting ? null : () => _submit(course.title, course.quiz),
+                onPressed: _submitting
+                    ? null
+                    : () => _submit(course.title, course.quiz),
                 child: _submitting
                     ? const SizedBox.square(
                         dimension: 20,

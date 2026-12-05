@@ -13,6 +13,12 @@
 # Geolocator & Location services
 -keep class com.baseflow.geolocator.** { *; }
 
+# Local Notifications & AndroidX notification channels
+-keep class com.dexterous.** { *; }
+-keep class androidx.core.app.NotificationCompat** { *; }
+-keep class com.google.gson.** { *; }
+-dontwarn com.dexterous.**
+
 # Remove sensitive line numbers and debug info in production
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable

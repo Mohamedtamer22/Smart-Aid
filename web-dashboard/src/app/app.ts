@@ -1,11 +1,39 @@
-import { Component, computed, signal, OnInit, OnDestroy } from '@angular/core';
+import { Component, HostListener, computed, signal, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { forkJoin, Subscription } from 'rxjs';
 import { AuthService } from './core/auth.service';
+import { AppStateService } from './core/app-state.service';
 import { EccApiService } from './core/ecc-api.service';
+import {
+  AnalyticsOverview,
+  AppLang,
+  DEFAULT_MAP_FILTERS,
+  DispatchRecommendation,
+  EmsIncidentDetail,
+  HospitalItem,
+  MapFeedResponse,
+  MapFilterState,
+  MapResponderMarker,
+  NotificationItem,
+  R5_PROTOTYPE_DISCLAIMER,
+  R5_PROTOTYPE_DISCLAIMER_AR,
+  ResearchReport,
+  ResponderAssignmentItem,
+  SandboxAdapterStatus,
+  SmartErRecommendation,
+  parseApiErrorMessage,
+} from './core/ecc.models';
+import { ECC_I18N } from './core/i18n';
+import { SpatialMapComponent } from './components/spatial-map/spatial-map.component';
+import { ResponderDispatchPanelComponent } from './components/responder-dispatch/responder-dispatch-panel.component';
+import { NotificationDrawerComponent } from './components/notification-drawer/notification-drawer.component';
+import { NotificationCenterService } from './core/notification-center.service';
+import { RealtimeService } from './core/realtime.service';
 
-type PortalTab =
+export type PortalTab =
   | 'overview'
+  | 'map'
   | 'hospitals'
   | 'pharmacy'
   | 'bloodbank'
@@ -15,11 +43,24 @@ type PortalTab =
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, FormsModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    SpatialMapComponent,
+    ResponderDispatchPanelComponent,
+    NotificationDrawerComponent,
+  ],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App implements OnInit, OnDestroy {
+  private readonly langStorageKey = 'smartaid_web_lang';
+  readonly lang = signal<AppLang>(this.loadInitialLang());
+  readonly t = computed(() => ECC_I18N[this.lang()]);
+  readonly r5Disclaimer = computed(() =>
+    this.lang() === 'ar' ? R5_PROTOTYPE_DISCLAIMER_AR : R5_PROTOTYPE_DISCLAIMER,
+  );
+
   email = 'demo.admin@smartaid.local';
   password = '';
   showPassword = signal<boolean>(false);
@@ -39,10 +80,24 @@ export class App implements OnInit, OnDestroy {
   emsDashboard = signal<Record<string, unknown> | null>(null);
   liveIncidents = signal<Array<Record<string, unknown>>>([]);
   selectedIncidentId = signal<string | null>(null);
-  smartErResults = signal<Array<Record<string, unknown>>>([]);
+  smartErResults = signal<SmartErRecommendation[]>([]);
+
+  // Multi-Responder Dispatch State (M3)
+  dispatchIncidentId = signal<string | null>(null);
+  dispatchDetail = signal<EmsIncidentDetail | null>(null);
+  dispatchRecommendations = signal<DispatchRecommendation[]>([]);
+  dispatchLoading = signal<boolean>(false);
+  dispatchSubmitting = signal<boolean>(false);
+  dispatchError = signal<string | null>(null);
+
+  // Spatial Map State (M3)
+  mapFeed = signal<MapFeedResponse | null>(null);
+  mapFilters = signal<MapFilterState>({ ...DEFAULT_MAP_FILTERS });
+  mapLoading = signal<boolean>(false);
+  responderDirectory = signal<MapResponderMarker[]>([]);
 
   // Resources & Healthcare State
-  hospitals = signal<Array<Record<string, unknown>>>([]);
+  hospitals = signal<HospitalItem[]>([]);
   ambulances = signal<Array<Record<string, unknown>>>([]);
   aeds = signal<Array<Record<string, unknown>>>([]);
   pharmacies = signal<Array<Record<string, unknown>>>([]);
@@ -57,12 +112,13 @@ export class App implements OnInit, OnDestroy {
   providerAppointments = signal<Array<Record<string, unknown>>>([]);
   handovers = signal<Array<Record<string, unknown>>>([]);
 
-  // Admin Governance & Analytics State
+  // Admin Governance, Analytics & Sandbox Transparency State
   users = signal<Array<Record<string, unknown>>>([]);
   volunteers = signal<Array<Record<string, unknown>>>([]);
   auditLogs = signal<Array<Record<string, unknown>>>([]);
-  analytics = signal<Record<string, unknown> | null>(null);
-  researchReport = signal<Record<string, unknown> | null>(null);
+  analytics = signal<AnalyticsOverview | null>(null);
+  researchReport = signal<ResearchReport | null>(null);
+  sandboxAdapters = signal<SandboxAdapterStatus[]>([]);
 
   filteredIncidents = computed(() => {
     const q = this.incidentFilter().trim().toLowerCase();
@@ -85,19 +141,96 @@ export class App implements OnInit, OnDestroy {
     });
   });
 
+  totalMapMarkers = computed(() => {
+    const f = this.mapFeed();
+    if (!f) return 0;
+    return (
+      f.incidents.length +
+      f.responders.length +
+      f.hospitals.length +
+      f.aeds.length +
+      f.ambulances.length
+    );
+  });
+
+  selectedDispatchIncidentMeta = computed(() => {
+    const targetId = this.dispatchIncidentId();
+    if (!targetId) return null;
+    const match = this.liveIncidents().find((inc) => String(inc['id'] ?? '') === targetId);
+    if (!match) return null;
+    return {
+      emergencyType: String(match['emergencyType'] ?? ''),
+      priority: String(match['priority'] ?? ''),
+      status: String(match['status'] ?? ''),
+    };
+  });
+
   selectedCongestion: Record<string, number> = {};
+  readonly dirtyCongestionIds = new Set<string>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private lastDispatchTriggerEl: HTMLElement | null = null;
+  private readonly realtimeSubscriptions = new Subscription();
+  private realtimeLifecycleStarted = false;
 
   constructor(
     public readonly auth: AuthService,
     private readonly api: EccApiService,
-  ) {}
+    public readonly appState: AppStateService,
+    private readonly notificationCenter: NotificationCenterService,
+    private readonly realtime: RealtimeService,
+  ) {
+    this.applyDocumentLang(this.lang());
+    this.appState.setLang(this.lang());
+  }
 
   ngOnInit(): void {
+    this.applyDocumentLang(this.lang());
     if (this.auth.isAuthenticated()) {
       this.activeTab.set(this.defaultTabForRoles(this.auth.roles()));
       this.refreshAll();
+      this.startRealtimeLifecycle();
       this.startPolling();
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onDocumentEscape(): void {
+    if (this.dispatchIncidentId()) {
+      this.closeResponderDispatch();
+    }
+  }
+
+  setLang(next: AppLang): void {
+    this.lang.set(next);
+    this.appState.setLang(next);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(this.langStorageKey, next);
+      }
+    } catch {
+      // Ignore storage SecurityError in restricted browser contexts.
+    }
+    this.applyDocumentLang(next);
+  }
+
+  private loadInitialLang(): AppLang {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const stored = localStorage.getItem(this.langStorageKey);
+        if (stored === 'ar' || stored === 'en') {
+          return stored;
+        }
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+    return 'en';
+  }
+
+  private applyDocumentLang(lang: AppLang): void {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     }
   }
 
@@ -117,6 +250,8 @@ export class App implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopPolling();
+    this.realtimeSubscriptions.unsubscribe();
+    this.realtime.disconnect();
   }
 
   toggleAutoRefresh(): void {
@@ -160,7 +295,12 @@ export class App implements OnInit, OnDestroy {
 
   isSandboxSession(): boolean {
     const currentEmail = this.auth.currentUser()?.email ?? '';
-    return currentEmail.endsWith('.local') || currentEmail.startsWith('demo.');
+    return (
+      currentEmail.endsWith('.local') ||
+      currentEmail.startsWith('demo.') ||
+      this.sandboxAdapters().some((a) => a.simulated) ||
+      Boolean(this.analytics()?.demoBaseline)
+    );
   }
 
   operatorInitials(): string {
@@ -181,13 +321,14 @@ export class App implements OnInit, OnDestroy {
         this.showPassword.set(false);
         this.activeTab.set(this.defaultTabForRoles(this.auth.roles()));
         this.refreshAll();
+        this.startRealtimeLifecycle();
         this.startPolling();
       },
       error: (err) => {
         this.loading.set(false);
         this.loginError.set(
           err?.error?.message ??
-            'Authentication failed. Ensure Spring Boot API is running on localhost:8080.',
+            `Authentication failed. Ensure Spring Boot API is running on ${this.auth.apiBase}.`,
         );
       },
     });
@@ -195,16 +336,146 @@ export class App implements OnInit, OnDestroy {
 
   onLogout(): void {
     this.stopPolling();
+    this.realtime.disconnect();
+    this.notificationCenter.clearCache();
+    this.appState.resetSessionState();
     this.auth.logout();
     this.activeTab.set('overview');
+    this.overview.set(null);
+    this.emsDashboard.set(null);
+    this.liveIncidents.set([]);
     this.selectedIncidentId.set(null);
+    this.smartErResults.set([]);
+    this.dispatchIncidentId.set(null);
+    this.dispatchDetail.set(null);
+    this.dispatchRecommendations.set([]);
+    this.dispatchError.set(null);
+    this.lastDispatchTriggerEl = null;
+    this.mapFeed.set(null);
+    this.mapFilters.set({ ...DEFAULT_MAP_FILTERS });
+    this.responderDirectory.set([]);
+    this.hospitals.set([]);
+    this.ambulances.set([]);
+    this.aeds.set([]);
+    this.pharmacies.set([]);
+    this.pendingOrders.set([]);
+    this.deliveries.set([]);
+    this.bloodBanks.set([]);
+    this.bloodInventory.set([]);
+    this.bloodRequests.set([]);
+    this.laboratories.set([]);
+    this.labAppointments.set([]);
+    this.providers.set([]);
+    this.providerAppointments.set([]);
+    this.handovers.set([]);
+    this.users.set([]);
+    this.volunteers.set([]);
+    this.auditLogs.set([]);
+    this.sandboxAdapters.set([]);
+    this.analytics.set(null);
+    this.researchReport.set(null);
+    this.dirtyCongestionIds.clear();
+    this.selectedCongestion = {};
     this.statusBanner.set(null);
+    this.loginError.set(null);
     this.incidentFilter.set('');
     this.userFilter.set('');
+    this.lastSyncedAt.set('—');
+  }
+
+  toggleNotifications(): void {
+    this.appState.notificationsOpen.update((open) => !open);
+  }
+
+  openNotificationTarget(item: NotificationItem): void {
+    const route = (item.actionRoute ?? '').toLowerCase();
+    const entityType = (item.entityType ?? '').toUpperCase();
+    const entityId = item.entityId ?? '';
+
+    if ((entityType === 'INCIDENT' || route.includes('/emergencies/')) && entityId) {
+      this.activeTab.set('overview');
+      if (this.auth.hasAnyRole('EMS', 'ADMIN')) {
+        this.inspectSmartEr(entityId);
+      } else {
+        this.selectedIncidentId.set(entityId);
+        this.showBanner(
+          'Incident selected. Review only the information authorized for your role.',
+          'info',
+        );
+      }
+      return;
+    }
+
+    if (route.includes('/map')) {
+      this.activeTab.set('map');
+      return;
+    }
+    if (route.includes('pharmacy') || entityType.includes('MEDICINE')) {
+      this.activeTab.set('pharmacy');
+      return;
+    }
+    if (route.includes('blood') || entityType.includes('BLOOD')) {
+      this.activeTab.set('bloodbank');
+      return;
+    }
+    if (route.includes('lab') || route.includes('provider') || entityType.includes('LAB') || entityType.includes('PROVIDER')) {
+      this.activeTab.set('providers');
+      return;
+    }
+    if (route.includes('/analytics')) {
+      this.activeTab.set('analytics');
+      return;
+    }
+    this.activeTab.set('overview');
+  }
+
+  private startRealtimeLifecycle(): void {
+    if (!this.realtimeLifecycleStarted) {
+      this.realtimeLifecycleStarted = true;
+      this.notificationCenter.init();
+      this.realtimeSubscriptions.add(
+        this.realtime.eccIncidentEvents$.subscribe(() => this.refreshRealtimeOperationalState()),
+      );
+      this.realtimeSubscriptions.add(
+        this.realtime.connected$.subscribe((connected) => {
+          if (connected) this.refreshRealtimeOperationalState();
+        }),
+      );
+    }
+    // Fetch persisted notifications immediately; NotificationCenter repeats
+    // this reconciliation after every STOMP reconnection.
+    this.notificationCenter.refreshInbox();
+    this.realtime.connect();
+  }
+
+  private refreshRealtimeOperationalState(): void {
+    if (!this.auth.isAuthenticated()) return;
+    if (this.auth.hasAnyRole('EMS', 'ADMIN')) {
+      this.api.getEmsDashboard().subscribe({
+        next: (dashboard) => {
+          this.emsDashboard.set(dashboard);
+          this.liveIncidents.set(
+            (dashboard['incidents'] as Array<Record<string, unknown>> | undefined) ?? [],
+          );
+        },
+        error: (err) => this.handleConnError(err),
+      });
+    }
+    this.loadMapFeed(true);
   }
 
   setTab(tab: PortalTab): void {
     this.activeTab.set(tab);
+  }
+
+  private handleConnError(err: { status?: number }): void {
+    if (err?.status === 0 || err?.status === 504 || err?.status === 502) {
+      const msg =
+        this.lang() === 'ar'
+          ? `الخادم غير متصل: خادم Spring Boot (${this.auth.apiBase}) غير متاح. جميع سجلات قاعدة البيانات محفوظة بأمان في PostgreSQL.`
+          : `Backend offline: Spring Boot server (${this.auth.apiBase}) is unreachable. All database records remain safe in PostgreSQL.`;
+      this.showBanner(msg, 'error');
+    }
   }
 
   refreshAll(silent = false): void {
@@ -215,11 +486,13 @@ export class App implements OnInit, OnDestroy {
     }
     this.lastSyncedAt.set(new Date().toLocaleTimeString());
 
+    const handleConnError = (err: { status?: number }) => this.handleConnError(err);
+
     if (this.auth.hasAnyRole('ADMIN')) {
-      this.api.getAdminOverview().subscribe({ next: (d) => this.overview.set(d), error: () => {} });
-      this.api.getAdminUsers().subscribe({ next: (d) => this.users.set(d), error: () => {} });
-      this.api.getAdminVolunteers().subscribe({ next: (d) => this.volunteers.set(d), error: () => {} });
-      this.api.getAuditLogs().subscribe({ next: (d) => this.auditLogs.set(d), error: () => {} });
+      this.api.getAdminOverview().subscribe({ next: (d) => this.overview.set(d), error: handleConnError });
+      this.api.getAdminUsers().subscribe({ next: (d) => this.users.set(d), error: handleConnError });
+      this.api.getAdminVolunteers().subscribe({ next: (d) => this.volunteers.set(d), error: handleConnError });
+      this.api.getAuditLogs().subscribe({ next: (d) => this.auditLogs.set(d), error: handleConnError });
     }
 
     if (this.auth.hasAnyRole('EMS', 'ADMIN')) {
@@ -229,7 +502,7 @@ export class App implements OnInit, OnDestroy {
           const list = (d['incidents'] as Array<Record<string, unknown>> | undefined) ?? [];
           this.liveIncidents.set(list);
         },
-        error: () => {},
+        error: handleConnError,
       });
       this.api.getSmartErResearchComparison().subscribe({
         next: (d) => this.researchReport.set(d),
@@ -244,17 +517,24 @@ export class App implements OnInit, OnDestroy {
       });
     }
 
+    this.api.getSandboxStatus().subscribe({
+      next: (adapters) => this.sandboxAdapters.set(adapters),
+      error: handleConnError,
+    });
+
+    this.loadMapFeed(silent);
+
     this.api.getHospitals().subscribe({
       next: (list) => {
         this.hospitals.set(list);
         for (const h of list) {
-          const id = String(h['id'] ?? '');
-          if (id && this.selectedCongestion[id] === undefined) {
-            this.selectedCongestion[id] = 35;
+          if (!h.id) continue;
+          if (!this.dirtyCongestionIds.has(h.id)) {
+            this.selectedCongestion[h.id] = h.estimatedCongestion ?? 35;
           }
         }
       },
-      error: () => {},
+      error: handleConnError,
     });
 
     this.api.getAmbulances().subscribe({ next: (d) => this.ambulances.set(d), error: () => {} });
@@ -283,13 +563,131 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  loadMapFeed(silent = false): void {
+    if (!silent) {
+      this.mapLoading.set(true);
+    }
+    this.api.getMapFeed(this.mapFilters()).subscribe({
+      next: (feed) => {
+        this.mapFeed.set(feed);
+        if (this.mapFilters().includeResponders) {
+          this.responderDirectory.set(feed.responders);
+        }
+        this.mapLoading.set(false);
+      },
+      error: (err) => {
+        this.mapLoading.set(false);
+        this.handleConnError(err);
+        if (!silent && err?.status === 400) {
+          this.showBanner(parseApiErrorMessage(err, 'Invalid spatial map filter.'), 'error');
+        }
+      },
+    });
+  }
+
+  onMapFiltersChange(nextFilters: MapFilterState): void {
+    this.mapFilters.set({ ...nextFilters });
+    this.loadMapFeed();
+  }
+
+  onMapInspectSmartEr(incidentId: string): void {
+    this.activeTab.set('overview');
+    this.inspectSmartEr(incidentId);
+  }
+
+  onMapOpenDispatch(incidentId: string): void {
+    this.activeTab.set('overview');
+    this.openResponderDispatch(incidentId);
+  }
+
   inspectSmartEr(incidentId: string): void {
     this.selectedIncidentId.set(incidentId);
     this.smartErResults.set([]);
     this.api.getSmartErRecommendations(incidentId).subscribe({
       next: (recs) => this.smartErResults.set(recs),
-      error: () =>
-        this.showBanner('Could not load Smart ER recommendations for this incident.', 'error'),
+      error: (err) =>
+        this.showBanner(
+          parseApiErrorMessage(err, 'Could not load Smart ER recommendations for this incident.'),
+          'error',
+        ),
+    });
+  }
+
+  openResponderDispatch(incidentId: string): void {
+    if (!this.auth.hasAnyRole('EMS', 'ADMIN')) return;
+    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      this.lastDispatchTriggerEl = document.activeElement;
+    }
+    this.dispatchIncidentId.set(incidentId);
+    this.dispatchError.set(null);
+    this.dispatchLoading.set(true);
+    this.dispatchDetail.set(null);
+    this.dispatchRecommendations.set([]);
+
+    if (!this.mapFeed() || !this.mapFilters().includeResponders) {
+      this.api.getMapFeed({ ...this.mapFilters(), includeResponders: true }).subscribe({
+        next: (feed) => {
+          this.responderDirectory.set(feed.responders);
+          if (!this.mapFeed()) {
+            this.mapFeed.set(feed);
+          }
+        },
+        error: (err) => this.handleConnError(err),
+      });
+    }
+
+    forkJoin({
+      detail: this.api.getEmsIncidentDetail(incidentId),
+      recommendations: this.api.getSmartDispatchRecommendations(incidentId),
+    }).subscribe({
+      next: ({ detail, recommendations }) => {
+        this.dispatchDetail.set(detail);
+        this.dispatchRecommendations.set(recommendations);
+        this.dispatchLoading.set(false);
+      },
+      error: (err) => {
+        this.dispatchLoading.set(false);
+        const msg = parseApiErrorMessage(err, 'Could not load responder dispatch details.');
+        this.dispatchError.set(msg);
+        this.showBanner(msg, 'error');
+      },
+    });
+  }
+
+  closeResponderDispatch(): void {
+    this.dispatchIncidentId.set(null);
+    this.dispatchDetail.set(null);
+    this.dispatchRecommendations.set([]);
+    this.dispatchError.set(null);
+    const trigger = this.lastDispatchTriggerEl;
+    this.lastDispatchTriggerEl = null;
+    if (trigger && trigger.isConnected) {
+      queueMicrotask(() => trigger.focus());
+    }
+  }
+
+  submitResponderDispatch(event: {
+    incidentId: string;
+    responders: ResponderAssignmentItem[];
+  }): void {
+    this.dispatchSubmitting.set(true);
+    this.dispatchError.set(null);
+    this.api.assignEmsResponders(event.incidentId, event.responders).subscribe({
+      next: (updatedDetail) => {
+        this.dispatchSubmitting.set(false);
+        this.dispatchDetail.set(updatedDetail);
+        this.showBanner(
+          `Assigned ${event.responders.length} responder(s) to incident ${event.incidentId.slice(0, 8)}…`,
+          'success',
+        );
+        this.refreshAll(true);
+      },
+      error: (err) => {
+        this.dispatchSubmitting.set(false);
+        const msg = parseApiErrorMessage(err, 'Failed to assign selected responders.');
+        this.dispatchError.set(msg);
+        this.showBanner(msg, 'error');
+      },
     });
   }
 
@@ -299,13 +697,32 @@ export class App implements OnInit, OnDestroy {
         this.showBanner(`EMS coordination started for incident ${incidentId.slice(0, 8)}...`, 'success');
         this.refreshAll(true);
       },
-      error: () =>
-        this.showBanner('Incident already assigned or EMS transition not allowed in current state.', 'error'),
+      error: (err) =>
+        this.showBanner(
+          parseApiErrorMessage(
+            err,
+            'Incident already assigned or EMS transition not allowed in current state.',
+          ),
+          'error',
+        ),
     });
+  }
+
+  onCongestionInput(hospitalId: string, rawValue: number | string): void {
+    const parsed = Number(rawValue);
+    this.selectedCongestion[hospitalId] = Number.isNaN(parsed) ? 35 : parsed;
+    this.dirtyCongestionIds.add(hospitalId);
   }
 
   setCongestionPreset(hospitalId: string, pct: number): void {
     this.selectedCongestion[hospitalId] = pct;
+    this.dirtyCongestionIds.add(hospitalId);
+  }
+
+  resetCongestionDraft(hospitalId: string): void {
+    this.dirtyCongestionIds.delete(hospitalId);
+    const match = this.hospitals().find((h) => h.id === hospitalId);
+    this.selectedCongestion[hospitalId] = match?.estimatedCongestion ?? 35;
   }
 
   updateCapacity(hospitalId: string): void {
@@ -314,11 +731,15 @@ export class App implements OnInit, OnDestroy {
     this.selectedCongestion[hospitalId] = val;
     this.api.updateHospitalCapacity(hospitalId, val, 'ECC Web Portal Update').subscribe({
       next: () => {
+        this.dirtyCongestionIds.delete(hospitalId);
         this.showBanner(`Hospital capacity updated to ${val}% congestion.`, 'success');
         this.refreshAll(true);
       },
-      error: () =>
-        this.showBanner('Permission denied or failed to update hospital capacity.', 'error'),
+      error: (err) =>
+        this.showBanner(
+          parseApiErrorMessage(err, 'Permission denied or failed to update hospital capacity.'),
+          'error',
+        ),
     });
   }
 

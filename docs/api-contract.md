@@ -36,7 +36,9 @@ All routes return JSON. Controllers use request/response DTOs; JPA entities are 
 | `GET /api/ems/dashboard` | EMS/Admin | active/critical counts and non-terminal incident summaries | Implemented |
 | `GET /api/ems/incidents/{id}` | EMS/Admin | incident summary, notes, and status timeline | Implemented |
 | `POST /api/ems/incidents/{id}/assign` | EMS/Admin | starts EMS coordination from a permitted incident state | Implemented |
+| `POST /api/ems/incidents/{id}/assign-responders` | EMS/Admin | assigns 1–3 verified responders with task types/notes atomically | Implemented |
+| `PATCH /api/hospitals/{id}/capacity` | HOSPITAL / EMS / ADMIN | updates hospital congestion (`0..100`) and freshness timestamp | Implemented |
+| `GET /api/map/feed` | Valid JWT | RBAC-scoped incidents, responders, hospitals, AEDs, ambulances + filters | Implemented |
+| `GET /api/analytics/sandbox-status` | Valid JWT | lists `LOCAL_SANDBOX` external adapter disclosures | Implemented |
 
-Volunteers may only see an incident after the server confirms verified profile, active availability, valid certification, current location, radius, and required skills. An acceptance locks the incident and accepts at most one volunteer; a client retry cannot win a second assignment. Profile onboarding never self-verifies, self-certifies, or grants `VOLUNTEER`.
-
-OpenAPI describes the live controller signatures at `/v3/api-docs` and interactive Swagger UI at `/swagger-ui/index.html`. Ambulance, AED, training, analytics, and admin CRUD endpoints are still planned; their tables alone do not imply an endpoint exists.
+Connected healthcare portals (`PharmacyController`, `BloodBankController`, `LaboratoryController`, `MedicalProviderController`, `MedicalDeliveryController`, `MedicalHandoverController`), `AedController`, `AmbulanceController`, `DisasterController`, `TrainingController`, and `AdminController` provide the complete 121 REST endpoint handlers across 24 Spring Boot controllers. OpenAPI exposes live controller signatures at `/v3/api-docs` and interactive Swagger UI at `/swagger-ui/index.html`.

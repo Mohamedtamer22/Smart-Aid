@@ -10,7 +10,8 @@ runtime execution performance.
 
 [CmdletBinding()]
 param(
-    [string]$ApiUrl
+    [string]$ApiUrl,
+    [string]$GoogleMapsApiKey
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,8 +25,10 @@ if (-not (Test-Path -LiteralPath $nativeTemp)) {
 
 $previousTemp = $env:TEMP
 $previousTmp = $env:TMP
-$env:TEMP = $nativeTemp
-$env:TMP = $nativeTemp
+if ($env:TEMP -match '~') {
+    $env:TEMP = $nativeTemp
+    $env:TMP = $nativeTemp
+}
 
 try {
     Push-Location $mobileRoot
@@ -54,15 +57,23 @@ try {
                 $activeIp = (Get-NetIPAddress -InterfaceIndex $defaultRoute.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress
             }
             if (-not $activeIp) {
-                $activeIp = '192.168.100.181'
+                $activeIp = '10.0.2.2'
             }
             $ApiUrl = "http://${activeIp}:8080"
+        }
+
+        $mapsApiKey = if (-not [string]::IsNullOrWhiteSpace($GoogleMapsApiKey)) {
+            $GoogleMapsApiKey.Trim()
+        } elseif (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_MAPS_API_KEY)) {
+            $env:GOOGLE_MAPS_API_KEY.Trim()
+        } else {
+            'SMARTAID_PLACEHOLDER_UNSET_GOOGLE_MAPS_KEY'
         }
 
         Write-Host "Targeting host API URL: $ApiUrl" -ForegroundColor Cyan
 
         Write-Host "Compiling native AOT Release APK..." -ForegroundColor Cyan
-        & flutter build apk --release --no-pub --dart-define=API_BASE_URL=$ApiUrl
+        & flutter build apk --release --no-pub --dart-define=API_BASE_URL=$ApiUrl --dart-define=GOOGLE_MAPS_API_KEY=$mapsApiKey
         if ($LASTEXITCODE -ne 0) {
             throw "Flutter Android release build failed with exit code $LASTEXITCODE."
         }
@@ -79,9 +90,9 @@ if (-not (Test-Path -LiteralPath $apk)) {
     throw "Flutter completed without producing the expected release APK: $apk"
 }
 
-$rootApk = Join-Path $projectRoot 'SmartAid-V1.apk'
+$rootApk = Join-Path $projectRoot 'SmartAid-V2.apk'
 Copy-Item -LiteralPath $apk -Destination $rootApk -Force
 
 $apkInfo = Get-Item -LiteralPath $apk
 Write-Host "Android Release APK built: $($apkInfo.FullName) ($([math]::Round($apkInfo.Length / 1MB, 1)) MB)" -ForegroundColor Green
-Write-Host "Updated Project Root: $rootApk" -ForegroundColor Green
+Write-Host "Updated Project Root (SmartAid-V1.apk preserved): $rootApk" -ForegroundColor Green

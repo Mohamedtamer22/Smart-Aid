@@ -3,6 +3,7 @@ package com.smartaid.platform.volunteer;
 import com.smartaid.platform.audit.AuditService;
 import com.smartaid.platform.config.DispatchProperties;
 import com.smartaid.platform.exception.ApiException;
+import com.smartaid.platform.incident.EmergencyNotificationService;
 import com.smartaid.platform.incident.Incident;
 import com.smartaid.platform.incident.IncidentRepository;
 import com.smartaid.platform.incident.IncidentService;
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,10 +29,19 @@ public class VolunteerService {
     private final IncidentService incidentService;
     private final AuditService audit;
     private final DispatchProperties dispatchProperties;
+    private final EmergencyNotificationService emergencyNotifications;
 
     public VolunteerService(VolunteerProfileRepository profiles, VolunteerCertificationRepository certifications,
             VolunteerSkillRepository skills, EmergencyResponseRepository responses, IncidentRepository incidents,
             IncidentService incidentService, AuditService audit, DispatchProperties dispatchProperties) {
+        this(profiles, certifications, skills, responses, incidents, incidentService, audit, dispatchProperties, null);
+    }
+
+    @Autowired
+    public VolunteerService(VolunteerProfileRepository profiles, VolunteerCertificationRepository certifications,
+            VolunteerSkillRepository skills, EmergencyResponseRepository responses, IncidentRepository incidents,
+            IncidentService incidentService, AuditService audit, DispatchProperties dispatchProperties,
+            EmergencyNotificationService emergencyNotifications) {
         this.profiles = profiles;
         this.certifications = certifications;
         this.skills = skills;
@@ -39,15 +50,17 @@ public class VolunteerService {
         this.incidentService = incidentService;
         this.audit = audit;
         this.dispatchProperties = dispatchProperties;
+        this.emergencyNotifications = emergencyNotifications;
     }
 
     @Transactional
     public VolunteerDtos.VolunteerProfileResponse startOnboarding(UUID userId) {
         VolunteerProfile profile = profiles.findById(userId).orElseGet(() -> {
-            VolunteerProfile created = profiles.save(new VolunteerProfile(userId));
+            VolunteerProfile created = profiles.saveAndFlush(new VolunteerProfile(userId));
             audit.record(userId, "VOLUNTEER_PROFILE_REQUESTED", "VOLUNTEER_PROFILE", userId);
             return created;
         });
+        certifications.syncFromPassedTraining(userId);
         return toProfile(profile);
     }
 
@@ -100,7 +113,10 @@ public class VolunteerService {
 
     @Transactional
     public VolunteerDtos.MissionResponse accept(UUID userId, UUID incidentId) {
-        VolunteerProfile profile = requireProfile(userId);
+        // Lock incident before volunteer profile to match EmsService lock ordering and avoid deadlocks.
+        Incident incident = incidents.findByIdForUpdate(incidentId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident was not found"));
+        VolunteerProfile profile = requireProfileForUpdate(userId);
         if (!eligible(profile)) {
             throw new ApiException(HttpStatus.CONFLICT, "VOLUNTEER_NOT_READY",
                     "A verified, available profile with a valid certification and location is required");
@@ -108,8 +124,6 @@ public class VolunteerService {
         if (activeResponse(userId).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "ACTIVE_MISSION", "Complete or cancel the active mission before accepting another incident");
         }
-        Incident incident = incidents.findByIdForUpdate(incidentId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "INCIDENT_NOT_FOUND", "Incident was not found"));
         if ((incident.getStatus() != IncidentStatus.SEARCHING && incident.getStatus() != IncidentStatus.RESPONDER_ASSIGNED)
                 || responses.existsByIncidentIdAndVolunteerId(incidentId, userId)) {
             throw new ApiException(HttpStatus.CONFLICT, "INCIDENT_UNAVAILABLE", "This incident is no longer available for response");
@@ -127,6 +141,11 @@ public class VolunteerService {
         EmergencyResponse response = responses.save(new EmergencyResponse(incidentId, userId, eta, taskType, "Multi-responder task: " + taskType));
         if (incident.getStatus() == IncidentStatus.SEARCHING) {
             incidentService.assignResponder(incident, userId);
+        } else {
+            incidentService.broadcastUpdate(incident);
+        }
+        if (emergencyNotifications != null) {
+            emergencyNotifications.notifyVolunteerAccepted(incident, userId, List.of(userId));
         }
         audit.record(userId, "EMERGENCY_RESPONSE_ACCEPTED", "EMERGENCY_RESPONSE", response.getId());
         return toMission(response);
@@ -147,11 +166,26 @@ public class VolunteerService {
         }
         response.moveTo(nextStatus);
         audit.record(userId, "VOLUNTEER_MISSION_" + nextStatus.name(), "EMERGENCY_RESPONSE", response.getId());
+        incidents.findById(response.getIncidentId()).ifPresent(inc -> {
+            incidentService.broadcastUpdate(inc);
+            if (emergencyNotifications != null) {
+                if (nextStatus == MissionStatus.ARRIVED) {
+                    emergencyNotifications.notifyVolunteerArrived(inc, userId);
+                } else if (nextStatus == MissionStatus.COMPLETED || nextStatus == MissionStatus.CANCELLED) {
+                    emergencyNotifications.notifyVolunteerCompleted(inc, userId, nextStatus);
+                }
+            }
+        });
         return toMission(response);
     }
 
     private VolunteerProfile requireProfile(UUID userId) {
         return profiles.findById(userId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VOLUNTEER_PROFILE_NOT_FOUND",
+                "Complete volunteer onboarding before using volunteer features"));
+    }
+
+    private VolunteerProfile requireProfileForUpdate(UUID userId) {
+        return profiles.findByIdForUpdate(userId).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "VOLUNTEER_PROFILE_NOT_FOUND",
                 "Complete volunteer onboarding before using volunteer features"));
     }
 

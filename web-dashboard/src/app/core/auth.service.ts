@@ -18,9 +18,48 @@ export interface TokenResponse {
   user: AuthUser;
 }
 
+function defaultApiBase(): string {
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    return `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${window.location.hostname}:8080`;
+  }
+  return 'http://localhost:8080';
+}
+const HTTP_URL_PATTERN = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
+
+function normalizeApiBaseCandidate(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed || !HTTP_URL_PATTERN.test(trimmed)) return null;
+  return trimmed;
+}
+
+export function resolveApiBase(): string {
+  const globalCandidate = normalizeApiBaseCandidate(
+    (globalThis as Record<string, unknown>)['__SMARTAID_API_BASE__'],
+  );
+  if (globalCandidate) return globalCandidate;
+
+  if (typeof document !== 'undefined') {
+    const metaEl = document.querySelector('meta[name="smartaid-api-base"]');
+    const metaCandidate = normalizeApiBaseCandidate(metaEl?.getAttribute('content'));
+    if (metaCandidate) return metaCandidate;
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const storageCandidate = normalizeApiBaseCandidate(localStorage.getItem('smartaid_api_base'));
+      if (storageCandidate) return storageCandidate;
+    }
+  } catch {
+    // Ignore storage access errors in restricted browser contexts.
+  }
+
+  return defaultApiBase();
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  readonly apiBase = 'http://localhost:8080';
+  readonly apiBase = resolveApiBase();
   private readonly storageKey = 'smartaid_ecc_session_v1';
 
   readonly session = signal<TokenResponse | null>(this.loadStoredSession());
@@ -36,7 +75,7 @@ export class AuthService {
       .pipe(
         tap((res) => {
           this.session.set(res);
-          localStorage.setItem(this.storageKey, JSON.stringify(res));
+          this.safeSetStorage(this.storageKey, JSON.stringify(res));
         }),
       );
   }
@@ -53,7 +92,7 @@ export class AuthService {
       .pipe(
         tap((res) => {
           this.session.set(res);
-          localStorage.setItem(this.storageKey, JSON.stringify(res));
+          this.safeSetStorage(this.storageKey, JSON.stringify(res));
         }),
       );
   }
@@ -66,7 +105,7 @@ export class AuthService {
         .subscribe({ error: () => {} });
     }
     this.session.set(null);
-    localStorage.removeItem(this.storageKey);
+    this.safeRemoveStorage(this.storageKey);
   }
 
   accessToken(): string | null {
@@ -84,6 +123,26 @@ export class AuthService {
       return raw ? (JSON.parse(raw) as TokenResponse) : null;
     } catch {
       return null;
+    }
+  }
+
+  private safeSetStorage(key: string, value: string): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, value);
+      }
+    } catch {
+      // Ignore storage SecurityError / QuotaExceededError in restricted browser contexts.
+    }
+  }
+
+  private safeRemoveStorage(key: string): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage SecurityError in restricted browser contexts.
     }
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartaid_mobile/core/localization/app_localizations.dart';
+import 'package:smartaid_mobile/core/location/location_service.dart';
 import 'package:smartaid_mobile/core/theme/app_theme.dart';
 import 'package:smartaid_mobile/features/auth/auth_repository.dart';
 import 'package:smartaid_mobile/features/auth/login_page.dart';
@@ -12,8 +13,14 @@ import 'package:smartaid_mobile/features/ems/ems_controller.dart';
 import 'package:smartaid_mobile/features/ems/ems_repository.dart';
 import 'package:smartaid_mobile/features/home/home_page.dart';
 import 'package:smartaid_mobile/features/incidents/incidents_controller.dart';
+import 'package:smartaid_mobile/features/notifications/notifications_controller.dart';
+import 'package:smartaid_mobile/features/notifications/notifications_repository.dart';
+import 'package:smartaid_mobile/features/profile/profile_controller.dart';
+import 'package:smartaid_mobile/features/profile/profile_repository.dart';
 import 'package:smartaid_mobile/features/profile/settings_page.dart';
 import 'package:smartaid_mobile/features/profile/user_profile_page.dart';
+import 'package:smartaid_mobile/features/resources/resource_controller.dart';
+import 'package:smartaid_mobile/features/resources/resource_repository.dart';
 
 const testSession = Session(
   email: 'test@smartaid.local',
@@ -22,6 +29,33 @@ const testSession = Session(
   accessToken: 'mock-access',
   refreshToken: 'mock-refresh',
 );
+
+class _FakeHospitalsNotifier extends VerifiedHospitalsNotifier {
+  @override
+  Future<List<HospitalResource>> build() async => const [];
+}
+
+class _FakeMedicalProfileController extends MedicalProfileController {
+  @override
+  Future<MedicalProfileData> build() async =>
+      const MedicalProfileData(sharingConsent: false);
+}
+
+class _FakeEmergencyContactsController extends EmergencyContactsController {
+  @override
+  Future<List<EmergencyContactData>> build() async => const [];
+}
+
+class _FakeNotificationsController extends NotificationsController {
+  @override
+  Future<List<AppNotification>> build() async => const [];
+}
+
+class _FakeUserLocationNotifier extends UserLocationNotifier {
+  @override
+  Future<LocationResult> build() async =>
+      const LocationResult(status: LocationStatus.unavailable);
+}
 
 Widget createTestApp({
   required Widget child,
@@ -41,6 +75,14 @@ Widget createTestApp({
           ),
         ),
       ),
+      verifiedHospitalsProvider.overrideWith(_FakeHospitalsNotifier.new),
+      medicalProfileProvider.overrideWith(_FakeMedicalProfileController.new),
+      emergencyContactsProvider.overrideWith(
+        _FakeEmergencyContactsController.new,
+      ),
+      notificationsProvider.overrideWith(_FakeNotificationsController.new),
+      userLocationProvider.overrideWith(_FakeUserLocationNotifier.new),
+      ...overrides.cast(),
     ],
     child: MaterialApp(
       theme: AppTheme.build(),

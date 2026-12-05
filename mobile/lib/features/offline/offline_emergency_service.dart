@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/location/location_service.dart';
 import '../../core/network/api_client.dart';
 
 class OfflineFirstAidGuide {
@@ -24,8 +25,8 @@ class QueuedOfflineIncident {
   const QueuedOfflineIncident({
     required this.idempotencyKey,
     required this.emergencyType,
-    required this.latitude,
-    required this.longitude,
+    this.latitude,
+    this.longitude,
     required this.notes,
     required this.createdAtIso,
     this.synced = false,
@@ -33,17 +34,19 @@ class QueuedOfflineIncident {
 
   final String idempotencyKey;
   final String emergencyType;
-  final double latitude;
-  final double longitude;
+  final double? latitude;
+  final double? longitude;
   final String notes;
   final String createdAtIso;
   final bool synced;
 
+  bool get hasCoordinates => latitude != null && longitude != null;
+
   Map<String, dynamic> toJson() => {
     'idempotencyKey': idempotencyKey,
     'emergencyType': emergencyType,
-    'latitude': latitude,
-    'longitude': longitude,
+    if (latitude != null) 'latitude': latitude,
+    if (longitude != null) 'longitude': longitude,
     'notes': notes,
     'createdAtIso': createdAtIso,
     'synced': synced,
@@ -53,8 +56,8 @@ class QueuedOfflineIncident {
       QueuedOfflineIncident(
         idempotencyKey: json['idempotencyKey'] as String? ?? '',
         emergencyType: json['emergencyType'] as String? ?? 'MEDICAL',
-        latitude: (json['latitude'] as num?)?.toDouble() ?? 30.0444,
-        longitude: (json['longitude'] as num?)?.toDouble() ?? 31.2357,
+        latitude: (json['latitude'] as num?)?.toDouble(),
+        longitude: (json['longitude'] as num?)?.toDouble(),
         notes: json['notes'] as String? ?? '',
         createdAtIso:
             json['createdAtIso'] as String? ?? DateTime.now().toIso8601String(),
@@ -63,7 +66,10 @@ class QueuedOfflineIncident {
 }
 
 class OfflineSyncResult {
-  const OfflineSyncResult({required this.syncedCount, required this.failedCount});
+  const OfflineSyncResult({
+    required this.syncedCount,
+    required this.failedCount,
+  });
 
   final int syncedCount;
   final int failedCount;
@@ -132,14 +138,18 @@ class OfflineEmergencyService {
     if (raw == null || raw.isEmpty) return const [];
     final decoded = jsonDecode(raw) as List<dynamic>;
     return decoded
-        .map((e) => QueuedOfflineIncident.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => QueuedOfflineIncident.fromJson(
+            Map<String, dynamic>.from(e as Map),
+          ),
+        )
         .toList();
   }
 
   Future<QueuedOfflineIncident> enqueueIncident({
     required String emergencyType,
-    required double latitude,
-    required double longitude,
+    double? latitude,
+    double? longitude,
     required String notes,
   }) async {
     final existing = await loadQueue();
@@ -158,7 +168,10 @@ class OfflineEmergencyService {
     return entry;
   }
 
-  Future<OfflineSyncResult> syncPending(ApiClient api) async {
+  Future<OfflineSyncResult> syncPending(
+    ApiClient api, {
+    LocationService locationService = const LocationService(),
+  }) async {
     final queue = await loadQueue();
     if (queue.isEmpty) {
       return const OfflineSyncResult(syncedCount: 0, failedCount: 0);
@@ -169,17 +182,34 @@ class OfflineEmergencyService {
     for (final item in queue) {
       if (item.synced) continue;
       try {
+        var lat = item.latitude;
+        var lon = item.longitude;
+        var gpsNoteSuffix = '';
+        if (lat == null || lon == null) {
+          final loc = await locationService.resolveCurrentLocation(
+            timeLimit: const Duration(seconds: 5),
+            requestPermissionIfNeeded: false,
+          );
+          if (loc.hasPosition) {
+            lat = loc.position!.latitude;
+            lon = loc.position!.longitude;
+          } else {
+            // Backend requires non-null coordinates on CreateIncidentRequest;
+            // if still unavailable at sync time, mark explicitly in notes.
+            failed++;
+            remaining.add(item);
+            continue;
+          }
+          gpsNoteSuffix = ' [GPS acquired at sync]';
+        }
         await api.post<Map<String, dynamic>>(
           '/api/incidents',
           data: {
             'emergencyType': item.emergencyType,
-            'location': {
-              'latitude': item.latitude,
-              'longitude': item.longitude,
-            },
+            'location': {'latitude': lat, 'longitude': lon},
             'notes': item.notes.isEmpty
-                ? '[Synced Offline Draft] Created ${item.createdAtIso}'
-                : '[Synced Offline Draft] ${item.notes}',
+                ? '[Synced Offline Draft] Created ${item.createdAtIso}$gpsNoteSuffix'
+                : '[Synced Offline Draft] ${item.notes}$gpsNoteSuffix',
           },
           options: Options(headers: {'Idempotency-Key': item.idempotencyKey}),
         );

@@ -71,9 +71,9 @@ Choose exactly one target command:
 
 | Target | Command |
 | --- | --- |
-| Android emulator | `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080` |
+| Android emulator | `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=GOOGLE_MAPS_API_KEY=YOUR_KEY` |
 | Windows desktop or Chrome | `flutter run --dart-define=API_BASE_URL=http://localhost:8080` |
-| Physical device | `flutter run --dart-define=API_BASE_URL=http://YOUR_PC_LAN_IP:8080` |
+| Physical device | `flutter run --dart-define=API_BASE_URL=http://YOUR_PC_LAN_IP:8080 --dart-define=GOOGLE_MAPS_API_KEY=YOUR_KEY` |
 
 For a physical device, add the matching local origin to `CORS_ALLOWED_ORIGINS` in `.env`, keep the device on the same trusted network, and do not expose the development API to the public internet. The Android debug manifest permits local HTTP only for development; production deployment must use HTTPS.
 
@@ -95,9 +95,13 @@ Run these commands from the project root:
 
 ```powershell
 .\scripts\verify-all.ps1
-.\scripts\test-end-to-end.ps1
+.\scripts\test-e2e-all-tiers.ps1 -Tier All -BaseUrl http://127.0.0.1:8080
+.\scripts\test-multi-device-simulation.ps1
 .\scripts\build-android-debug.ps1
+.\scripts\build-android-release.ps1 -ApiUrl http://YOUR_PC_LAN_IP:8080
 ```
+
+Release APK builds output `mobile/build/app/outputs/flutter-apk/app-release.apk` and copy to `SmartAid-V2.apk` at the repo root while leaving `SmartAid-V1.apk` untouched. See [Google Maps Integration](google-maps-integration.md) for API key setup (`--dart-define=GOOGLE_MAPS_API_KEY=...`, Android `manifestPlaceholders`, and iOS `Info.plist`).
 
 The first checks backend tests, Flutter formatting/analysis/tests, and the read-only demo scenario. The second runs a fictional stateful workflow through registration, SOS, volunteer dispatch, authenticated WebSocket updates, EMS, Smart ER, and resolution. The final command creates the Android debug APK at:
 

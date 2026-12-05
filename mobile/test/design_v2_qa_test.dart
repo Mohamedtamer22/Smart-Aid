@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smartaid_mobile/core/localization/app_localizations.dart';
 import 'package:smartaid_mobile/core/network/api_client.dart';
 import 'package:smartaid_mobile/core/theme/app_theme.dart';
@@ -177,6 +178,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.textContaining('o1'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.textContaining('o1'), findsOneWidget);
     },
   );
@@ -215,6 +221,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.textContaining('l1'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.textContaining('l1'), findsOneWidget);
     },
   );
@@ -253,6 +264,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(
+        find.text('CANCELLED'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('CANCELLED'), findsOneWidget);
       expect(find.text('FULFILLED'), findsNothing);
     },
@@ -368,6 +384,19 @@ void main() {
             emsDashboardProvider.overrideWith(
               (ref) => Future.value(mockDashboard),
             ),
+            smartDispatchRecommendationsProvider(
+              'INC-LANDSCAPE-01',
+            ).overrideWith(
+              (ref) => Future.value(const [
+                SmartDispatchRecommendation(
+                  responderId: '11111111-1111-1111-1111-111111111111',
+                  displayName: 'Ahmed Hassan',
+                  score: 94.0,
+                  etaMinutes: 4,
+                  matchingSkills: ['CPR'],
+                ),
+              ]),
+            ),
           ],
           child: _wrapApp(
             const EmsDashboardPage(session: session),
@@ -377,7 +406,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final btn = find.widgetWithText(OutlinedButton, 'Multi-Responder Dispatch');
+      final btn = find.widgetWithText(
+        OutlinedButton,
+        'Multi-Responder Dispatch',
+      );
       await tester.scrollUntilVisible(
         btn,
         200,

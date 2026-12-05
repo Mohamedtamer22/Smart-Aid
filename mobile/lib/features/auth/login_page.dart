@@ -6,6 +6,7 @@ import '../../core/settings/settings_controller.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/server_config_dialog.dart';
+import '../offline/offline_emergency_page.dart';
 import 'auth_controller.dart';
 import 'auth_repository.dart';
 
@@ -419,247 +420,303 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             ),
                           ],
                         ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Interactive Segmented Tab Header (Sign In vs Register)
-                          Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: submitting
-                                        ? null
-                                        : () => setState(
-                                            () => _registering = false,
-                                          ),
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 200,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: !_registering
-                                            ? Colors.white
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(12),
-                                        boxShadow: !_registering
-                                            ? [
-                                                BoxShadow(
-                                                  color: Colors.black
-                                                      .withValues(alpha: 0.05),
-                                                  blurRadius: 8,
-                                                  offset: const Offset(0, 2),
-                                                ),
-                                              ]
-                                            : null,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.login_rounded,
-                                            size: 18,
-                                            color: !_registering
-                                                ? AppTheme.navyBlue
-                                                : Colors.grey.shade600,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Flexible(
-                                            child: Text(
-                                              l.text('signIn'),
-                                              overflow: TextOverflow.ellipsis,
-                                              maxLines: 1,
-                                              style: TextStyle(
-                                                fontWeight: !_registering
-                                                    ? FontWeight.w800
-                                                    : FontWeight.w600,
-                                                color: !_registering
-                                                    ? AppTheme.navyBlue
-                                                    : Colors.grey.shade600,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: InkWell(
-                                    onTap: submitting
-                                        ? null
-                                        : () => setState(
-                                            () => _registering = true,
-                                          ),
-                                    borderRadius: BorderRadius.circular(12),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 200,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: _registering
-                                            ? Colors.white
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(12),
-                                        boxShadow: _registering
-                                            ? [
-                                                BoxShadow(
-                                                  color: Colors.black
-                                                      .withValues(alpha: 0.05),
-                                                  blurRadius: 8,
-                                                  offset: const Offset(0, 2),
-                                                ),
-                                              ]
-                                            : null,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Icon(
-                                            Icons.person_add_alt_1_rounded,
-                                            size: 18,
-                                            color: _registering
-                                                ? AppTheme.navyBlue
-                                                : Colors.grey.shade600,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Flexible(
-                                            child: Text(
-                                              l.text('register'),
-                                              overflow: TextOverflow.ellipsis,
-                                              maxLines: 1,
-                                              style: TextStyle(
-                                                fontWeight: _registering
-                                                    ? FontWeight.w800
-                                                    : FontWeight.w600,
-                                                color: _registering
-                                                    ? AppTheme.navyBlue
-                                                    : Colors.grey.shade600,
-                                                fontSize: 14,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-
-                          // Form Subtitle
-                          Text(
-                            _registering
-                                ? l.text('joinEmergencyNetwork')
-                                : l.text('secureSignIn'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: Colors.grey.shade600,
-                              fontSize: 13,
-                              height: 1.4,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Demo Role Active Banner
-                          if (_selectedDemoRole != null && !_registering) ...[
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Interactive Segmented Tab Header (Sign In vs Register)
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 8,
-                              ),
+                              padding: const EdgeInsets.all(4),
                               decoration: BoxDecoration(
-                                color: AppTheme.blue.withValues(alpha: 0.08),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: AppTheme.blue.withValues(alpha: 0.25),
-                                ),
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(16),
                               ),
                               child: Row(
                                 children: [
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    color: AppTheme.blue,
-                                    size: 16,
-                                  ),
-                                  const SizedBox(width: 8),
                                   Expanded(
-                                    child: Text(
-                                      'Demo persona loaded: $_selectedDemoRole',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppTheme.navyBlue,
+                                    child: InkWell(
+                                      onTap: submitting
+                                          ? null
+                                          : () => setState(
+                                              () => _registering = false,
+                                            ),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: !_registering
+                                              ? Colors.white
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          boxShadow: !_registering
+                                              ? [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                          alpha: 0.05,
+                                                        ),
+                                                    blurRadius: 8,
+                                                    offset: const Offset(0, 2),
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.login_rounded,
+                                              size: 18,
+                                              color: !_registering
+                                                  ? AppTheme.navyBlue
+                                                  : Colors.grey.shade600,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                l.text('signIn'),
+                                                overflow: TextOverflow.ellipsis,
+                                                maxLines: 1,
+                                                style: TextStyle(
+                                                  fontWeight: !_registering
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w600,
+                                                  color: !_registering
+                                                      ? AppTheme.navyBlue
+                                                      : Colors.grey.shade600,
+                                                  fontSize: 14,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  InkWell(
-                                    onTap: () => setState(
-                                      () => _selectedDemoRole = null,
-                                    ),
-                                    child: const Icon(
-                                      Icons.close_rounded,
-                                      size: 16,
-                                      color: Colors.grey,
+                                  Expanded(
+                                    child: InkWell(
+                                      onTap: submitting
+                                          ? null
+                                          : () => setState(
+                                              () => _registering = true,
+                                            ),
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: _registering
+                                              ? Colors.white
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          boxShadow: _registering
+                                              ? [
+                                                  BoxShadow(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                          alpha: 0.05,
+                                                        ),
+                                                    blurRadius: 8,
+                                                    offset: const Offset(0, 2),
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              Icons.person_add_alt_1_rounded,
+                                              size: 18,
+                                              color: _registering
+                                                  ? AppTheme.navyBlue
+                                                  : Colors.grey.shade600,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                l.text('register'),
+                                                overflow: TextOverflow.ellipsis,
+                                                maxLines: 1,
+                                                style: TextStyle(
+                                                  fontWeight: _registering
+                                                      ? FontWeight.w800
+                                                      : FontWeight.w600,
+                                                  color: _registering
+                                                      ? AppTheme.navyBlue
+                                                      : Colors.grey.shade600,
+                                                  fontSize: 14,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 14),
-                          ],
-
-                          // Error Panel
-                          if (error != null) ...[
-                            _AuthErrorPanel(
-                              message: error,
-                              onConfigureServer:
-                                  session.hasError &&
-                                      session.error is ApiFailure &&
-                                      (session.error as ApiFailure)
-                                          .isNetworkError
-                                  ? () => showServerConfigDialog(
-                                      context,
-                                      isArabic: currentLocale == 'ar',
-                                      onSaved: () => setState(() {}),
-                                    )
-                                  : null,
-                              configureLabel: currentLocale == 'ar'
-                                  ? 'تعديل عنوان السيرفر'
-                                  : 'Configure Server IP',
-                            ),
                             const SizedBox(height: 18),
-                          ],
 
-                          // Registration: Full Name
-                          if (_registering) ...[
+                            // Form Subtitle
+                            Text(
+                              _registering
+                                  ? l.text('joinEmergencyNetwork')
+                                  : l.text('secureSignIn'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: Colors.grey.shade600,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // Demo Role Active Banner
+                            if (_selectedDemoRole != null && !_registering) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.blue.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: AppTheme.blue.withValues(
+                                      alpha: 0.25,
+                                    ),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.check_circle_rounded,
+                                      color: AppTheme.blue,
+                                      size: 16,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Demo persona loaded: $_selectedDemoRole',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppTheme.navyBlue,
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      onTap: () => setState(
+                                        () => _selectedDemoRole = null,
+                                      ),
+                                      child: const Icon(
+                                        Icons.close_rounded,
+                                        size: 16,
+                                        color: Colors.grey,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+
+                            // Error Panel
+                            if (error != null) ...[
+                              _AuthErrorPanel(
+                                message: error,
+                                onConfigureServer:
+                                    session.hasError &&
+                                        session.error is ApiFailure &&
+                                        (session.error as ApiFailure)
+                                            .isNetworkError
+                                    ? () => showServerConfigDialog(
+                                        context,
+                                        isArabic: currentLocale == 'ar',
+                                        onSaved: () => setState(() {}),
+                                      )
+                                    : null,
+                                configureLabel: currentLocale == 'ar'
+                                    ? 'تعديل عنوان السيرفر'
+                                    : 'Configure Server IP',
+                                onOpenOfflineAid:
+                                    session.hasError &&
+                                        session.error is ApiFailure &&
+                                        (session.error as ApiFailure)
+                                            .isNetworkError
+                                    ? () => Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              const OfflineEmergencyPage(),
+                                        ),
+                                      )
+                                    : null,
+                                offlineAidLabel: l.text('openOfflineAid'),
+                              ),
+                              const SizedBox(height: 18),
+                            ],
+
+                            // Registration: Full Name
+                            if (_registering) ...[
+                              TextFormField(
+                                controller: _name,
+                                enabled: !submitting,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [AutofillHints.name],
+                                decoration: InputDecoration(
+                                  labelText: l.text('displayName'),
+                                  prefixIcon: const Icon(
+                                    Icons.person_outline_rounded,
+                                  ),
+                                  filled: true,
+                                  fillColor: const Color(0xFFF8FAFC),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                ),
+                                validator: (value) =>
+                                    AuthFormValidators.required(
+                                      value,
+                                      l.text('required'),
+                                    ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+
+                            // Email Field
                             TextFormField(
-                              controller: _name,
+                              controller: _email,
                               enabled: !submitting,
+                              keyboardType: TextInputType.emailAddress,
                               textInputAction: TextInputAction.next,
-                              autofillHints: const [AutofillHints.name],
+                              autofillHints: const [
+                                AutofillHints.username,
+                                AutofillHints.email,
+                              ],
                               decoration: InputDecoration(
-                                labelText: l.text('displayName'),
+                                labelText: l.text('email'),
                                 prefixIcon: const Icon(
-                                  Icons.person_outline_rounded,
+                                  Icons.alternate_email_rounded,
                                 ),
                                 filled: true,
                                 fillColor: const Color(0xFFF8FAFC),
@@ -670,116 +727,32 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   ),
                                 ),
                               ),
-                              validator: (value) => AuthFormValidators.required(
+                              validator: (value) => AuthFormValidators.email(
                                 value,
-                                l.text('required'),
+                                requiredMessage: l.text('required'),
+                                invalidMessage: l.text('invalidEmail'),
                               ),
                             ),
                             const SizedBox(height: 14),
-                          ],
 
-                          // Email Field
-                          TextFormField(
-                            controller: _email,
-                            enabled: !submitting,
-                            keyboardType: TextInputType.emailAddress,
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const [
-                              AutofillHints.username,
-                              AutofillHints.email,
-                            ],
-                            decoration: InputDecoration(
-                              labelText: l.text('email'),
-                              prefixIcon: const Icon(
-                                Icons.alternate_email_rounded,
-                              ),
-                              filled: true,
-                              fillColor: const Color(0xFFF8FAFC),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: const BorderSide(
-                                  color: Color(0xFFE2E8F0),
-                                ),
-                              ),
-                            ),
-                            validator: (value) => AuthFormValidators.email(
-                              value,
-                              requiredMessage: l.text('required'),
-                              invalidMessage: l.text('invalidEmail'),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-
-                          // Password Field
-                          TextFormField(
-                            controller: _password,
-                            enabled: !submitting,
-                            obscureText: _obscurePassword,
-                            textInputAction: _registering
-                                ? TextInputAction.next
-                                : TextInputAction.done,
-                            autofillHints: [
-                              if (_registering)
-                                AutofillHints.newPassword
-                              else
-                                AutofillHints.password,
-                            ],
-                            decoration: InputDecoration(
-                              labelText: l.text('password'),
-                              prefixIcon: const Icon(
-                                Icons.lock_outline_rounded,
-                              ),
-                              filled: true,
-                              fillColor: const Color(0xFFF8FAFC),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                borderSide: const BorderSide(
-                                  color: Color(0xFFE2E8F0),
-                                ),
-                              ),
-                              suffixIcon: IconButton(
-                                tooltip: _obscurePassword
-                                    ? l.text('showPassword')
-                                    : l.text('hidePassword'),
-                                onPressed: submitting
-                                    ? null
-                                    : () => setState(
-                                        () => _obscurePassword =
-                                            !_obscurePassword,
-                                      ),
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                ),
-                              ),
-                            ),
-                            validator: (value) => AuthFormValidators.password(
-                              value,
-                              requiredMessage: l.text('required'),
-                              shortMessage: l.text('passwordLength'),
-                              requireLength: _registering,
-                            ),
-                            onFieldSubmitted: (_) =>
-                                _registering ? null : _submit(),
-                          ),
-
-                          // Registration: Password Strength Meter
-                          if (_registering) ...[_buildPasswordStrengthMeter(l)],
-
-                          // Registration: Confirm Password & Account Type
-                          if (_registering) ...[
-                            const SizedBox(height: 14),
+                            // Password Field
                             TextFormField(
-                              controller: _confirmation,
+                              controller: _password,
                               enabled: !submitting,
-                              obscureText: _obscureConfirmation,
-                              textInputAction: TextInputAction.next,
-                              autofillHints: const [AutofillHints.newPassword],
+                              obscureText: _obscurePassword,
+                              textInputAction: _registering
+                                  ? TextInputAction.next
+                                  : TextInputAction.done,
+                              autofillHints: [
+                                if (_registering)
+                                  AutofillHints.newPassword
+                                else
+                                  AutofillHints.password,
+                              ],
                               decoration: InputDecoration(
-                                labelText: l.text('confirmPassword'),
+                                labelText: l.text('password'),
                                 prefixIcon: const Icon(
-                                  Icons.lock_reset_rounded,
+                                  Icons.lock_outline_rounded,
                                 ),
                                 filled: true,
                                 fillColor: const Color(0xFFF8FAFC),
@@ -790,222 +763,288 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                   ),
                                 ),
                                 suffixIcon: IconButton(
-                                  tooltip: _obscureConfirmation
+                                  tooltip: _obscurePassword
                                       ? l.text('showPassword')
                                       : l.text('hidePassword'),
                                   onPressed: submitting
                                       ? null
                                       : () => setState(
-                                          () => _obscureConfirmation =
-                                              !_obscureConfirmation,
+                                          () => _obscurePassword =
+                                              !_obscurePassword,
                                         ),
                                   icon: Icon(
-                                    _obscureConfirmation
+                                    _obscurePassword
                                         ? Icons.visibility_outlined
                                         : Icons.visibility_off_outlined,
                                   ),
                                 ),
                               ),
-                              validator: (value) =>
-                                  AuthFormValidators.confirmPassword(
-                                    value,
-                                    password: _password.text,
-                                    requiredMessage: l.text('required'),
-                                    mismatchMessage: l.text('passwordMismatch'),
-                                  ),
-                            ),
-                            const SizedBox(height: 20),
-                            Text(
-                              l.text('selectPersona'),
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.navyBlue,
+                              validator: (value) => AuthFormValidators.password(
+                                value,
+                                requiredMessage: l.text('required'),
+                                shortMessage: l.text('passwordLength'),
+                                requireLength: _registering,
                               ),
+                              onFieldSubmitted: (_) =>
+                                  _registering ? null : _submit(),
                             ),
-                            const SizedBox(height: 10),
-                            Column(
-                              children: [
-                                _roleCard(
-                                  type: RegistrationType.citizen,
-                                  title: l.text('citizenAccount'),
-                                  subtitle: l.text('citizenDesc'),
-                                  icon: Icons.person_rounded,
-                                  color: AppTheme.blue,
-                                  enabled: !submitting,
-                                ),
-                                const SizedBox(height: 8),
-                                _roleCard(
-                                  type: RegistrationType.volunteer,
-                                  title: l.text('volunteerAccount'),
-                                  subtitle: l.text('volunteerDesc'),
-                                  icon: Icons.volunteer_activism_rounded,
-                                  color: AppTheme.success,
-                                  enabled: !submitting,
-                                ),
-                                const SizedBox(height: 8),
-                                _roleCard(
-                                  type: RegistrationType.hospital,
-                                  title: l.text('hospitalPartnerAccount'),
-                                  subtitle: l.text('hospitalDesc'),
-                                  icon: Icons.local_hospital_rounded,
-                                  color: AppTheme.emergencyRed,
-                                  enabled: !submitting,
-                                ),
-                              ],
-                            ),
-                            if (_accountType == RegistrationType.hospital) ...[
+
+                            // Registration: Password Strength Meter
+                            if (_registering) ...[
+                              _buildPasswordStrengthMeter(l),
+                            ],
+
+                            // Registration: Confirm Password & Account Type
+                            if (_registering) ...[
                               const SizedBox(height: 14),
                               TextFormField(
-                                controller: _organization,
+                                controller: _confirmation,
                                 enabled: !submitting,
+                                obscureText: _obscureConfirmation,
                                 textInputAction: TextInputAction.next,
+                                autofillHints: const [
+                                  AutofillHints.newPassword,
+                                ],
                                 decoration: InputDecoration(
-                                  labelText: l.text('organizationName'),
+                                  labelText: l.text('confirmPassword'),
                                   prefixIcon: const Icon(
-                                    Icons.business_rounded,
+                                    Icons.lock_reset_rounded,
                                   ),
                                   filled: true,
                                   fillColor: const Color(0xFFF8FAFC),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(16),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFE2E8F0),
+                                    ),
+                                  ),
+                                  suffixIcon: IconButton(
+                                    tooltip: _obscureConfirmation
+                                        ? l.text('showPassword')
+                                        : l.text('hidePassword'),
+                                    onPressed: submitting
+                                        ? null
+                                        : () => setState(
+                                            () => _obscureConfirmation =
+                                                !_obscureConfirmation,
+                                          ),
+                                    icon: Icon(
+                                      _obscureConfirmation
+                                          ? Icons.visibility_outlined
+                                          : Icons.visibility_off_outlined,
+                                    ),
                                   ),
                                 ),
                                 validator: (value) =>
-                                    AuthFormValidators.required(
+                                    AuthFormValidators.confirmPassword(
                                       value,
-                                      l.text('organizationRequired'),
+                                      password: _password.text,
+                                      requiredMessage: l.text('required'),
+                                      mismatchMessage: l.text(
+                                        'passwordMismatch',
+                                      ),
                                     ),
                               ),
-                              const SizedBox(height: 14),
-                              TextFormField(
-                                controller: _registrationNumber,
-                                enabled: !submitting,
-                                textInputAction: TextInputAction.done,
-                                decoration: InputDecoration(
-                                  labelText: l.text('registrationNumber'),
-                                  helperText: l.text('registrationNumberHint'),
-                                  prefixIcon: const Icon(
-                                    Icons.verified_user_outlined,
-                                  ),
-                                  filled: true,
-                                  fillColor: const Color(0xFFF8FAFC),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
+                              const SizedBox(height: 20),
+                              Text(
+                                l.text('selectPersona'),
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.navyBlue,
                                 ),
-                                onFieldSubmitted: (_) => _submit(),
                               ),
-                            ],
-                          ],
-                          const SizedBox(height: 24),
-
-                          // High-impact Submit Button
-                          FilledButton(
-                            onPressed: submitting ? null : _submit,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppTheme.navyBlue,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
+                              const SizedBox(height: 10),
+                              Column(
+                                children: [
+                                  _roleCard(
+                                    type: RegistrationType.citizen,
+                                    title: l.text('citizenAccount'),
+                                    subtitle: l.text('citizenDesc'),
+                                    icon: Icons.person_rounded,
+                                    color: AppTheme.blue,
+                                    enabled: !submitting,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _roleCard(
+                                    type: RegistrationType.volunteer,
+                                    title: l.text('volunteerAccount'),
+                                    subtitle: l.text('volunteerDesc'),
+                                    icon: Icons.volunteer_activism_rounded,
+                                    color: AppTheme.success,
+                                    enabled: !submitting,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  _roleCard(
+                                    type: RegistrationType.hospital,
+                                    title: l.text('hospitalPartnerAccount'),
+                                    subtitle: l.text('hospitalDesc'),
+                                    icon: Icons.local_hospital_rounded,
+                                    color: AppTheme.emergencyRed,
+                                    enabled: !submitting,
+                                  ),
+                                ],
                               ),
-                              elevation: 2,
-                            ),
-                            child: submitting
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: Colors.white,
+                              if (_accountType ==
+                                  RegistrationType.hospital) ...[
+                                const SizedBox(height: 14),
+                                TextFormField(
+                                  controller: _organization,
+                                  enabled: !submitting,
+                                  textInputAction: TextInputAction.next,
+                                  decoration: InputDecoration(
+                                    labelText: l.text('organizationName'),
+                                    prefixIcon: const Icon(
+                                      Icons.business_rounded,
                                     ),
-                                  )
-                                : Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        _registering
-                                            ? l.text('createAccount')
-                                            : l.text('signIn'),
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 0.5,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Icon(
-                                        Icons.arrow_forward_rounded,
-                                        size: 20,
-                                      ),
-                                    ],
+                                    filled: true,
+                                    fillColor: const Color(0xFFF8FAFC),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
                                   ),
-                          ),
-                          const SizedBox(height: 12),
+                                  validator: (value) =>
+                                      AuthFormValidators.required(
+                                        value,
+                                        l.text('organizationRequired'),
+                                      ),
+                                ),
+                                const SizedBox(height: 14),
+                                TextFormField(
+                                  controller: _registrationNumber,
+                                  enabled: !submitting,
+                                  textInputAction: TextInputAction.done,
+                                  decoration: InputDecoration(
+                                    labelText: l.text('registrationNumber'),
+                                    helperText: l.text(
+                                      'registrationNumberHint',
+                                    ),
+                                    prefixIcon: const Icon(
+                                      Icons.verified_user_outlined,
+                                    ),
+                                    filled: true,
+                                    fillColor: const Color(0xFFF8FAFC),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
+                                  onFieldSubmitted: (_) => _submit(),
+                                ),
+                              ],
+                            ],
+                            const SizedBox(height: 24),
 
-                          // Switch between Login and Register
-                          TextButton(
-                            onPressed: submitting
-                                ? null
-                                : () => setState(
-                                    () => _registering = !_registering,
-                                  ),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppTheme.blue,
-                              padding: const EdgeInsets.symmetric(vertical: 8),
+                            // High-impact Submit Button
+                            FilledButton(
+                              onPressed: submitting ? null : _submit,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppTheme.navyBlue,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 16,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                elevation: 2,
+                              ),
+                              child: submitting
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          _registering
+                                              ? l.text('createAccount')
+                                              : l.text('signIn'),
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                            letterSpacing: 0.5,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Icon(
+                                          Icons.arrow_forward_rounded,
+                                          size: 20,
+                                        ),
+                                      ],
+                                    ),
                             ),
+                            const SizedBox(height: 12),
+
+                            // Switch between Login and Register
+                            TextButton(
+                              onPressed: submitting
+                                  ? null
+                                  : () => setState(
+                                      () => _registering = !_registering,
+                                    ),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppTheme.blue,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
+                              ),
+                              child: Text(
+                                _registering
+                                    ? l.text('switchToLogin')
+                                    : l.text('switchToRegister'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Security & Disclaimer Footer
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.security_rounded,
+                            size: 16,
+                            color: Colors.grey.shade500,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
                             child: Text(
-                              _registering
-                                  ? l.text('switchToLogin')
-                                  : l.text('switchToRegister'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
+                              '256-bit Encrypted Emergency Session',
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade600,
                               ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Security & Disclaimer Footer
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.security_rounded,
-                          size: 16,
+                      const SizedBox(height: 8),
+                      Text(
+                        l.text('disclaimer'),
+                        style: theme.textTheme.bodySmall?.copyWith(
                           color: Colors.grey.shade500,
+                          fontSize: 11,
                         ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            '256-bit Encrypted Emergency Session',
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l.text('disclaimer'),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.grey.shade500,
-                        fontSize: 11,
+                        textAlign: TextAlign.center,
                       ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );
@@ -1218,9 +1257,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   String _errorMessage(AppLocalizations l, Object? error) {
     if (error is ApiFailure) {
       if (error.isNetworkError) {
-        return l.isArabic
-            ? 'تعذّر الاتصال بالخادم، تم تفعيل نمط العمل التلقائي.'
-            : 'Could not connect to server, offline mode active.';
+        return l.text('serverUnreachable');
       }
       if (error.status == 401) return l.text('authFailed');
     }
@@ -1233,11 +1270,15 @@ class _AuthErrorPanel extends StatelessWidget {
     required this.message,
     this.onConfigureServer,
     this.configureLabel,
+    this.onOpenOfflineAid,
+    this.offlineAidLabel,
   });
 
   final String message;
   final VoidCallback? onConfigureServer;
   final String? configureLabel;
+  final VoidCallback? onOpenOfflineAid;
+  final String? offlineAidLabel;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1271,30 +1312,56 @@ class _AuthErrorPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (onConfigureServer != null) ...[
+          if (onConfigureServer != null || onOpenOfflineAid != null) ...[
             const SizedBox(height: 10),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.emergencyRed,
-                  side: const BorderSide(color: AppTheme.emergencyRed),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              children: [
+                if (onOpenOfflineAid != null)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFC2410C),
+                      side: const BorderSide(color: Color(0xFFFDBA74)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: onOpenOfflineAid,
+                    icon: const Icon(Icons.wifi_off_rounded, size: 16),
+                    label: Text(
+                      offlineAidLabel ?? 'Offline Aid',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                  visualDensity: VisualDensity.compact,
-                ),
-                onPressed: onConfigureServer,
-                icon: const Icon(Icons.settings_ethernet_rounded, size: 16),
-                label: Text(
-                  configureLabel ?? 'Server URL',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
+                if (onConfigureServer != null)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.emergencyRed,
+                      side: const BorderSide(color: AppTheme.emergencyRed),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: onConfigureServer,
+                    icon: const Icon(Icons.settings_ethernet_rounded, size: 16),
+                    label: Text(
+                      configureLabel ?? 'Server URL',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
-                ),
-              ),
+              ],
             ),
           ],
         ],

@@ -4,16 +4,42 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/location/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
+import '../offline/offline_emergency_page.dart';
 import 'active_emergency_page.dart';
+import 'emergency_presenter.dart';
 import 'emergency_repository.dart';
 import 'sos_controller.dart';
 
-class SosConfirmationSheet extends ConsumerWidget {
+class SosConfirmationSheet extends ConsumerStatefulWidget {
   const SosConfirmationSheet({super.key, this.triage});
   final EmergencyTriage? triage;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SosConfirmationSheet> createState() =>
+      _SosConfirmationSheetState();
+}
+
+class _SosConfirmationSheetState extends ConsumerState<SosConfirmationSheet> {
+  static const _types = ['MEDICAL', 'CARDIAC', 'TRAUMA', 'ACCIDENT', 'OTHER'];
+
+  late String _emergencyType;
+  late final TextEditingController _notesController;
+
+  @override
+  void initState() {
+    super.initState();
+    _emergencyType = widget.triage?.selectedEmergencyType ?? 'MEDICAL';
+    _notesController = TextEditingController(text: widget.triage?.notes ?? '');
+  }
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final state = ref.watch(sosControllerProvider);
     ref.listen<AsyncValue<EmergencyIncident?>>(
@@ -35,10 +61,10 @@ class SosConfirmationSheet extends ConsumerWidget {
       ),
     );
     final error = state.error;
-    final errorText =
-        error is SosFailure && error.kind == SosFailureKind.permission
+    final SosFailureKind? failureKind = error is SosFailure ? error.kind : null;
+    final errorText = failureKind == SosFailureKind.permission
         ? l.text('permissionDenied')
-        : error is SosFailure && error.kind == SosFailureKind.location
+        : failureKind == SosFailureKind.location
         ? l.text('locationUnavailable')
         : error != null
         ? l.text('networkError')
@@ -98,46 +124,180 @@ class SosConfirmationSheet extends ConsumerWidget {
                 context,
               ).textTheme.bodyMedium?.copyWith(color: AppTheme.textMuted),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            Text(
+              l.text('selectEmergencyType'),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: _types
+                  .map(
+                    (type) => ChoiceChip(
+                      label: Text(emergencyTypeLabel(l, type)),
+                      selected: _emergencyType == type,
+                      onSelected: state.isLoading
+                          ? null
+                          : (_) => setState(() => _emergencyType = type),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _notesController,
+              maxLines: 2,
+              maxLength: 500,
+              enabled: !state.isLoading,
+              decoration: InputDecoration(
+                labelText: l.text('optionalNotes'),
+                hintText: l.text('optionalNotesHint'),
+              ),
+            ),
+            const SizedBox(height: 12),
             Consumer(
               builder: (context, ref, _) {
                 final locAsync = ref.watch(userLocationProvider);
                 return locAsync.when(
-                  data: (pos) => pos != null
-                      ? Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
+                  data: (result) {
+                    if (result.hasPosition) {
+                      final pos = result.position!;
+                      final isApprox = result.isApproximate;
+                      final accent = isApprox
+                          ? AppTheme.warning
+                          : AppTheme.success;
+                      final bg = isApprox
+                          ? AppTheme.softWarning
+                          : AppTheme.softSuccess;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.32),
                           ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.softSuccess,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: AppTheme.success.withValues(alpha: 0.32),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              isApprox
+                                  ? Icons.location_searching_rounded
+                                  : Icons.gps_fixed_rounded,
+                              color: accent,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${isApprox ? l.text('lastKnownLocation') : l.text('gpsLocked')}: ${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                    final statusText = switch (result.status) {
+                      LocationStatus.serviceDisabled => l.text('gpsDisabled'),
+                      LocationStatus.permissionDenied => l.text(
+                        'permissionDenied',
+                      ),
+                      LocationStatus.permissionDeniedForever => l.text(
+                        'permissionDeniedForever',
+                      ),
+                      _ => l.text('locationUnavailable'),
+                    };
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppTheme.softWarning,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppTheme.warning.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Icon(
+                              Icons.location_off_rounded,
+                              color: AppTheme.warning,
+                              size: 18,
                             ),
                           ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.gps_fixed_rounded,
-                                color: AppTheme.success,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  '${l.text('gpsLocked')}: ${pos.latitude.toStringAsFixed(4)}, ${pos.longitude.toStringAsFixed(4)}',
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  statusText,
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
-                                    color: AppTheme.success,
+                                    color: AppTheme.warning,
                                   ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 4),
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () {
+                                    final locSvc = ref.read(
+                                      locationServiceProvider,
+                                    );
+                                    if (result.status ==
+                                        LocationStatus.serviceDisabled) {
+                                      locSvc.openLocationSettings();
+                                    } else if (result.status ==
+                                        LocationStatus
+                                            .permissionDeniedForever) {
+                                      locSvc.openAppSettings();
+                                    } else {
+                                      ref
+                                          .read(userLocationProvider.notifier)
+                                          .refreshLocation();
+                                    }
+                                  },
+                                  child: Text(
+                                    result.status ==
+                                                LocationStatus
+                                                    .serviceDisabled ||
+                                            result.status ==
+                                                LocationStatus
+                                                    .permissionDeniedForever
+                                        ? l.text('openSettings')
+                                        : l.text('retry'),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        )
-                      : const SizedBox.shrink(),
+                        ],
+                      ),
+                    );
+                  },
                   loading: () => const SizedBox.shrink(),
                   error: (_, _) => const SizedBox.shrink(),
                 );
@@ -166,22 +326,62 @@ class SosConfirmationSheet extends ConsumerWidget {
                 child: QaCard(
                   color: AppTheme.softRed,
                   borderColor: AppTheme.emergencyRed.withValues(alpha: 0.35),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        color: AppTheme.emergencyRed,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          errorText,
-                          style: const TextStyle(
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.error_outline_rounded,
                             color: AppTheme.emergencyRed,
-                            fontWeight: FontWeight.w600,
                           ),
-                        ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              errorText,
+                              style: const TextStyle(
+                                color: AppTheme.emergencyRed,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
+                      if (failureKind == SosFailureKind.permission ||
+                          failureKind == SosFailureKind.location) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            final svc = ref.read(locationServiceProvider);
+                            if (failureKind == SosFailureKind.permission) {
+                              svc.openAppSettings();
+                            } else {
+                              svc.openLocationSettings();
+                            }
+                          },
+                          icon: const Icon(Icons.settings_outlined, size: 18),
+                          label: Text(l.text('openSettings')),
+                        ),
+                      ],
+                      if (failureKind == SosFailureKind.network) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const OfflineEmergencyPage(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.wifi_off_rounded, size: 18),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFFC2410C),
+                            side: const BorderSide(color: Color(0xFFFDBA74)),
+                          ),
+                          label: Text(l.text('queueOfflineDraft')),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -204,7 +404,13 @@ class SosConfirmationSheet extends ConsumerWidget {
                         ? null
                         : () => ref
                               .read(sosControllerProvider.notifier)
-                              .send(triage: triage),
+                              .send(
+                                triage: widget.triage,
+                                emergencyType: _emergencyType,
+                                notes: _notesController.text.trim().isEmpty
+                                    ? null
+                                    : _notesController.text.trim(),
+                              ),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.emergencyRed,
                     ),

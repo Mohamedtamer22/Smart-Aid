@@ -113,4 +113,21 @@
 
 ---
 
-*Compiled from Java AST Source Code Analysis by Master Systems Auditor on 2026-11-16.*
+
+---
+
+## V2 / V3 Platform Extension Contracts (Verified 2026-11-28 — 24 Controllers, 121 Endpoint Annotations)
+
+| Group | Method & Path | Access Control | Summary |
+|---|---|---|---|
+| **Spatial Map** | `GET /api/map/feed` | Authenticated (role-scoped) | Role-filtered viewport/layer feed (`includeIncidents`, `includeResponders`, `includeHospitals`, `includeAeds`, `includeAmbulances`, `priority`, `emergencyType`, `status`), returns `incidents[]`, `responders[]`, `hospitals[]` (`estimatedCongestion`, `verified`, `specialties`, `resources`, `sandboxData`), `aeds[]`, `ambulances[]`, and `prototypeDisclaimer` |
+| **Multi-Responder Dispatch** | `POST /api/ems/incidents/{incidentId}/assign-responders` | `EMS`, `ADMIN` | Assigns 1–3 distinct verified & ready volunteers with distinct tasks (`PRIMARY_RESPONSE`, `TRIAGE_CPR_SUPPORT`, `AED_CROWD_CONTROL`) and broadcasts `/topic/incidents/{incidentId}` |
+| **Smart Dispatch** | `GET /api/dispatch/incidents/{incidentId}/recommendations` | `EMS`, `ADMIN` | Ranked candidate responders scored by distance & required emergency skills |
+| **Incident Responders & Alias** | `GET /api/incidents/{id}` / `POST /api/incidents/{id}/accept` / `PATCH /api/incidents/{id}/status` | Reporter / Assigned Volunteer / `EMS` / `ADMIN` | Incident detail with `responders[]` + `timeline[]`; volunteer accept; lifecycle state machine |
+| **Disaster & START Triage** | `GET /api/disaster/status`, `GET /api/disaster/overview`, `POST /api/disaster/activate`, `POST /api/disaster/deactivate`, `PATCH /api/disaster/incidents/{id}/triage` | Read `status`: Authenticated; Overview/Mutate: `EMS`, `ADMIN` | Persistent V9 `disaster_mode_state` + START triage tagging (`IMMEDIATE`, `DELAYED`, `MINOR`, `EXPECTANT`) |
+| **Analytics & Research** | `GET /api/analytics/dashboard`, `GET /api/analytics/research/smart-er-comparison`, `GET /api/analytics/research-report` | `EMS`, `ADMIN` | Operational latency metrics + 3-strategy Smart ER comparison (`LOCAL_SANDBOX`, prototype disclaimer) |
+| **Hospital Capacity & Admin** | `POST /api/admin/hospitals`, `PATCH /api/hospitals/{id}/capacity`, `GET /api/hospitals/recommendation/{incidentId}` | `ADMIN` / `HOSPITAL` / `EMS` | Create verified hospitals (`HospitalResponse`), update `estimatedCongestion`, Smart ER suitability |
+| **Connected Healthcare (8 Portals)** | `/api/pharmacies/**`, `/api/medical-deliveries/**`, `/api/blood-banks/**`, `/api/blood-requests/**`, `/api/laboratories/**`, `/api/lab-appointments/**`, `/api/medical-providers/**`, `/api/provider-appointments/**`, `/api/handovers/**` | `USER`, `EMS`, `HOSPITAL`, `PHARMACIST`, `BLOOD_BANK_STAFF`, `LAB_STAFF`, `DOCTOR`, `ADMIN` | End-to-end pharmacy orders & deliveries, blood stock & requests, lab results, telemedicine, and patient handovers |
+| **WebSocket / STOMP** | `WS /ws` -> `/topic/incidents/{incidentId}` | `Authorization: Bearer <JWT>` (`WebSocketAuthorizationInterceptor`) | Live incident transitions & multi-responder assignments scoped to coordinator, reporter, or assigned responder |
+
+*Synchronized across 24 Spring Boot `@RestController` classes (121 mapping annotations) and Flyway `V1`–`V9` on 2026-11-28.*

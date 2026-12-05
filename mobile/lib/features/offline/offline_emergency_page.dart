@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
+import '../../core/location/location_service.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
@@ -39,12 +40,23 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
   }
 
   Future<void> _queueDraft() async {
+    final cachedLoc = ref.read(userLocationProvider);
+    final pos = cachedLoc.hasValue
+        ? cachedLoc.value?.position
+        : (await ref
+                  .read(locationServiceProvider)
+                  .resolveCurrentLocation(
+                    timeLimit: const Duration(seconds: 4),
+                    requestPermissionIfNeeded: false,
+                  ))
+              .position;
+
     await ref
         .read(offlineEmergencyServiceProvider)
         .enqueueIncident(
           emergencyType: _selectedType,
-          latitude: 30.0444,
-          longitude: 31.2357,
+          latitude: pos?.latitude,
+          longitude: pos?.longitude,
           notes: _notesController.text,
         );
     _notesController.clear();
@@ -55,8 +67,8 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
       SnackBar(
         content: Text(
           isAr
-              ? 'تم حفظ بلاغ الطوارئ محلياً في قائمة المزامنة الآمنة.'
-              : 'Emergency draft saved locally in the idempotent sync queue.',
+              ? 'تم حفظ مسودة الطوارئ محلياً. لن يُنبه المستجيبون حتى تتم المزامنة.'
+              : 'Emergency draft queued locally. Responders are NOT alerted until synced online.',
         ),
       ),
     );
@@ -67,7 +79,10 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
     try {
       final res = await ref
           .read(offlineEmergencyServiceProvider)
-          .syncPending(ref.read(apiClientProvider));
+          .syncPending(
+            ref.read(apiClientProvider),
+            locationService: ref.read(locationServiceProvider),
+          );
       await _reloadQueue();
       if (!mounted) return;
       final isAr = AppLocalizations.of(context).isArabic;
@@ -87,7 +102,9 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
 
   @override
   Widget build(BuildContext context) {
-    final isAr = AppLocalizations.of(context).isArabic;
+    final l = AppLocalizations.of(context);
+    final isAr = l.isArabic;
+    ref.watch(userLocationProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(isAr ? 'وضع الطوارئ دون إنترنت' : 'Offline Emergency Mode'),
@@ -116,9 +133,7 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      isAr
-                          ? 'ملاحظة أمان: وضع عدم الاتصال لا يضمن الإرسال الفوري لفرق الإسعاف أو التتبع المباشر. اتصل برقم الطوارئ المحلي عند توفر الشبكة الخلوية.'
-                          : 'Safety Notice: Offline mode cannot guarantee live EMS dispatch or real-time tracking. Call local emergency services directly whenever cellular voice is available.',
+                      l.text('offlineDraftNotAlertedNotice'),
                       style: const TextStyle(
                         fontSize: 12.5,
                         color: Color(0xFF9A3412),
@@ -174,12 +189,7 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
                           fontSize: 14,
                         ),
                       ),
-                      childrenPadding: const EdgeInsets.fromLTRB(
-                        16,
-                        0,
-                        16,
-                        14,
-                      ),
+                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                       children: [
                         for (int i = 0; i < guide.stepsEn.length; i++)
                           Padding(
@@ -277,9 +287,7 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(0, 46),
                         ),
-                        onPressed: _syncing || _queue.isEmpty
-                            ? null
-                            : _syncNow,
+                        onPressed: _syncing || _queue.isEmpty ? null : _syncNow,
                         icon: const Icon(Icons.sync_rounded, size: 18),
                         label: Text(
                           _syncing
@@ -352,9 +360,23 @@ class _OfflineEmergencyPageState extends ConsumerState<OfflineEmergencyPage> {
                               const SizedBox(height: 4),
                               Text(
                                 item.notes.isEmpty
-                                    ? 'Offline Draft'
+                                    ? (isAr
+                                          ? 'مسودة دون إنترنت'
+                                          : 'Offline Draft')
                                     : item.notes,
                                 style: const TextStyle(fontSize: 13),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                item.hasCoordinates
+                                    ? 'GPS: ${item.latitude!.toStringAsFixed(4)}, ${item.longitude!.toStringAsFixed(4)}'
+                                    : (isAr
+                                          ? 'الموقع غير متاح محلياً'
+                                          : 'Location unavailable offline'),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textMuted,
+                                ),
                               ),
                               const SizedBox(height: 2),
                               Text(

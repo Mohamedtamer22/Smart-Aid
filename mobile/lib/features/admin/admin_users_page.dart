@@ -38,7 +38,17 @@ class _AdminUsersPageState extends ConsumerState<AdminUsersPage> {
 
   Future<void> _editRoles(UserSummary user) async {
     final l = AppLocalizations.of(context);
-    final availableRoles = ['USER', 'VOLUNTEER', 'EMS', 'ADMIN'];
+    const availableRoles = [
+      'USER',
+      'VOLUNTEER',
+      'EMS',
+      'HOSPITAL',
+      'PHARMACIST',
+      'BLOOD_BANK_STAFF',
+      'LAB_STAFF',
+      'DOCTOR',
+      'ADMIN',
+    ];
     final selectedRoles = Set<String>.from(user.roles);
 
     final saved = await showDialog<bool>(
@@ -46,24 +56,26 @@ class _AdminUsersPageState extends ConsumerState<AdminUsersPage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(l.text('selectRoles')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: availableRoles.map((role) {
-              final isChecked = selectedRoles.contains(role);
-              return CheckboxListTile(
-                title: Text(role),
-                value: isChecked,
-                onChanged: (val) {
-                  setDialogState(() {
-                    if (val == true) {
-                      selectedRoles.add(role);
-                    } else if (selectedRoles.length > 1) {
-                      selectedRoles.remove(role);
-                    }
-                  });
-                },
-              );
-            }).toList(),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: availableRoles.map((role) {
+                final isChecked = selectedRoles.contains(role);
+                return CheckboxListTile(
+                  title: Text(role),
+                  value: isChecked,
+                  onChanged: (val) {
+                    setDialogState(() {
+                      if (val == true) {
+                        selectedRoles.add(role);
+                      } else if (selectedRoles.length > 1) {
+                        selectedRoles.remove(role);
+                      }
+                    });
+                  },
+                );
+              }).toList(),
+            ),
           ),
           actions: [
             TextButton(

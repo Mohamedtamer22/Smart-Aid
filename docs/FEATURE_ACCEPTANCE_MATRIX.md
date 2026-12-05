@@ -1,7 +1,8 @@
-# Smart Aid Feature Acceptance Matrix (V1 Edition)
+# Smart Aid Feature Acceptance Matrix
 
-**Last Updated:** 2026-10-17  
-**Verification Method:** Real code execution, native PostgreSQL 18 & PostGIS execution, automated Spring Boot test suite (20 tests), Flutter test suite (12 tests), live WebSocket STOMP verification, and automated E2E script (`scripts/test-end-to-end.ps1`).
+**Last Updated:** 2026-11-29  
+**Verification Method:** Live PostgreSQL 18 + PostGIS (`V1`–`V9`), Spring Boot 3.5.7 test suite (`61/61`), Flutter test suite (`97/97` + release `SmartAid-V2.apk` & debug APK), Angular 21 Vitest (`22/22`) + production build + Lighthouse Accessibility (`100/100`), live multi-device simulation (`28/28`), and 4-tier E2E suite (`scripts/test-e2e-all-tiers.ps1`).  
+**Scope Notice:** Safety-aware research prototype only; never a certified medical device or replacement for official emergency numbers (`123` / `911`).
 
 ---
 
@@ -9,26 +10,14 @@
 
 | Feature Group | Key Implementation Files | Status | Verification Evidence |
 | :--- | :--- | :--- | :--- |
-| **Branding & Identity** | `README.md`, `mobile/lib/main.dart`, `app_widgets.dart`, `pulsing_sos_button.dart` | **VERIFIED** | Smart Aid naming strictly unified across all 4 dashboards, splash, onboarding, titles, and documentation. Default Flutter branding replaced. |
-| **Design System & Components** | `mobile/lib/core/theme/app_theme.dart`, `shared/widgets/app_widgets.dart`, `pulsing_sos_button.dart` | **VERIFIED** | 12 Flutter tests passing. Cohesive healthcare palette (`navyBlue`, `emergencyRed`, `sky`, `success`, `warning`), WCAG AAA contrast, card elevation, and responsive `QaPageFrame`. |
-| **Bilingual Localization** | `app_localizations.dart`, `settings_page.dart` | **VERIFIED** | Full English (LTR) and Arabic (RTL) localization for Citizen, Volunteer, EMS, Admin, and Settings pages. Tested via `localization_test.dart` and `app_widgets_test.dart`. |
-| **Splash & Onboarding Flow** | `mobile/.../splash_page.dart`, `onboarding_page.dart`, `splash_and_onboarding_test.dart` | **VERIFIED** | Professional 3-step carousel explaining SOS, Smart ER, and Medical Profile with GPS/notification permission prompts. Passes `splash_and_onboarding_test.dart`. |
-| **Authentication & Session Rotation** | `AuthService.java`, `JwtService.java`, `TokenStore.java`, `login_page.dart`, `register_page.dart` | **VERIFIED** | BCrypt password hashing, JWT access token issuing, SHA-256 hashed refresh-token rotation, safe persistence in `flutter_secure_storage`. Verified live in E2E stage 2 (`registration`, `refresh-rotation`, `logout`). |
-| **Authorization & RBAC** | `SecurityConfig.java`, `@PreAuthorize`, `AuthRateLimitFilter.java` | **VERIFIED** | Authoritative backend enforcement for `ROLE_CITIZEN`, `ROLE_VOLUNTEER`, `ROLE_EMS`, `ROLE_ADMIN`. 401 unauthenticated and 403 forbidden checks verified live in `verify-demo.ps1` and `test-end-to-end.ps1`. |
-| **Citizen SOS & Idempotency** | `SosController.java`, `IncidentService.java`, `PulsingSosButton.dart`, `home_page.dart` | **VERIFIED** | One-tap emergency SOS with dual-ring pulsing radar animation. `Idempotency-Key` header with PostgreSQL advisory locking prevents duplicate incidents on network retries. Verified live in E2E stage 7 (`sos`). |
-| **Incident Lifecycle & Status Graph** | `IncidentStatus.java`, `IncidentService.java`, `IncidentStatusHistory.java` | **VERIFIED** | Valid transitions enforced server-side (`NEW`, `SEARCHING`, `RESPONDER_ASSIGNED`, `EMS_ASSIGNED`, `AMBULANCE_ASSIGNED`, `IN_TRANSIT`, `HOSPITAL_SELECTED`, `AT_HOSPITAL`, `RESOLVED`, `CANCELLED`). Reporter cancellation restricted to early phase. |
-| **Volunteer Smart Dispatch** | `SmartDispatchService.java`, `volunteer_dashboard_page.dart`, `nearby_incidents_page.dart` | **VERIFIED** | Multi-criteria scoring (distance, certification validity, skills, availability). Concurrency-safe acceptance with pessimistic lock (`FOR UPDATE`). Verified live in E2E stage 9 (`volunteer-mission`). |
-| **Volunteer Training & Quizzes** | `TrainingService.java`, `TrainingCoursesPage.dart`, `training_courses_test.dart` | **VERIFIED** | Interactive healthcare modules (CPR & AED Essentials, Triage Protocols, Trauma First Response) with quizzes and server-validated completions. Passes `TrainingServiceTest` and `training_courses_test.dart`. |
-| **EMS Operations Control Center** | `EmsController.java`, `EmsService.java`, `ems_dashboard_page.dart` | **VERIFIED** | Active incident queue, status updates, assignment workflows, ambulance fleet coordination. Verified live in `verify-demo.ps1` and `test-end-to-end.ps1`. |
-| **Smart ER Hospital Recommendation** | `SmartErService.java`, `SmartErController.java`, `smart_er_page.dart`, `smart_er_repository.dart` | **VERIFIED** | Multi-factor scoring (specialty match, capability, congestion, ETA). Compatibility routes `GET /api/smart-er/{incidentId}` and `GET /api/smart-er/incidents/{incidentId}/recommendations`. Destination confirmation action updates status to `HOSPITAL_SELECTED`. |
-| **Disaster Management Mode** | `DisasterService.java`, `DisasterController.java`, `disaster_management_page.dart` | **VERIFIED** | Mass-casualty incident coordination, multi-victim triage prioritization, and disaster zone escalation. Passes `DisasterServiceTest`. |
-| **Executive Analytics & Research** | `AnalyticsService.java`, `AnalyticsController.java`, `analytics_page.dart` | **VERIFIED** | Real-time response metrics, hospital selection distributions, and reproducible empirical comparison (Smart ER vs. Nearest vs. Random). Verified in `verify-demo.ps1` (`smartErComparisonCount = 2`). |
-| **Fleet & Nearby Resources** | `AmbulanceController.java`, `NearbyResourcesPage.dart`, `resource_repository.dart` | **VERIFIED** | Three-tab segmented viewer for Hospitals, AEDs, and Ambulances with live status pills (`AVAILABLE`, `DISPATCHED`, `EN_ROUTE`). Verified in mobile tests and API. |
-| **Maps, GPS & PostGIS Storage** | PostgreSQL 18 + PostGIS extension, `AedDeviceRepository.java`, `IncidentRepository.java` | **VERIFIED** | PostGIS spatial columns (`geography(Point, 4326)`), spatial indexing (`GIST`), and native PostGIS distance queries. |
-| **STOMP WebSocket Live Tracking** | `WebSocketConfig.java`, `StompAuthChannelInterceptor.java`, STOMP client in E2E | **VERIFIED** | Authenticated WebSocket handshake over `/ws`, subscription to `/topic/incidents/{id}`, frame delivery verified live in `test-end-to-end.ps1`. |
-| **Medical Profile & Contacts CRUD** | `MedicalProfileService.java`, `medical_profile_page.dart`, `emergency_contacts_page.dart` | **VERIFIED** | Patient-owned encrypted medical details (allergies, medications, blood type) and emergency contacts. Verified live in E2E stages 5 and 6. |
-| **Admin System & Audit Logs** | `AdminService.java`, `AdminDashboardPage.dart`, `admin_users_page.dart`, `admin_audit_logs_page.dart` | **VERIFIED** | System overview KPIs, user role management, volunteer certification approvals, and immutable audit logs. Verified in `AdminServiceTest`. |
-| **Quick Persona Switcher** | `quick_role_switcher.dart`, `v1_widgets_test.dart` | **VERIFIED** | Rapid bottom modal sheet across all dashboards allowing instant switching between Citizen, Volunteer, EMS, and Admin demo accounts. Passes `v1_widgets_test.dart`. |
+| **Authentication, JWT & 9-Role RBAC** | `AuthService.java`, `JwtService.java`, `SecurityConfig.java`, `AuthRateLimitFilter.java`, `auth.service.ts`, `auth_repository.dart` | **VERIFIED** | BCrypt hashing, HMAC-SHA256 JWT + SHA-256 hashed rotating refresh tokens, 9 roles (`USER`, `VOLUNTEER`, `EMS`, `HOSPITAL`, `ADMIN`, `PHARMACIST`, `LAB_STAFF`, `BLOOD_BANK_STAFF`, `DOCTOR`), self-reg privilege escalation blocked (`403`/`401` across E2E Tiers 1–4 & `SecurityRbacWebMvcTest`). |
+| **Citizen SOS, Idempotency & Offline Non-Alerted Drafts** | `IncidentController.java`, `IncidentService.java`, `SosController`, `OfflineEmergencyPage`, `ActiveEmergencyPage` | **VERIFIED** | Server-side idempotency (`Idempotency-Key` + `pg_advisory_xact_lock`), rule-based triage (`CARDIAC`/`MEDICAL`/etc.), no fabricated offline IDs, explicit `"not alerted until synced"` offline draft flow (`f11_contracts_and_safety_test.dart`, `healthcare_and_offline_test.dart`). |
+| **Multi-Responder Dispatch (Up to 3 Responders)** | `EmsService.java`, `VolunteerService.java`, `SmartDispatchService.java`, `responder-dispatch-panel.component.ts` | **VERIFIED** | Deadlock-free `FOR UPDATE` UUID-ordered locking; assigns up to 3 distinct verified responders (`PRIMARY_RESPONSE`, `TRIAGE_CPR_SUPPORT`, `AED_CROWD_CONTROL`); broadcasts `/topic/incidents/{id}` (`EmsMultiResponderServiceTest`, `VolunteerMultiResponderTest`, `T1-F03-*`, `T2-F03-*`). |
+| **Volunteer Telemetry, Certification & Verification** | `VolunteerProfile`, `VolunteerService.java`, `TrainingService.java`, `LocationService`, `VolunteerTelemetryController` | **VERIFIED** | GPS permission/disabled handling without silent overrides (`location_service_test.dart`), throttled live coordinates, CPR/AED quiz certification synced across `volunteer_certifications` (`Timestamp.from`), admin verification (`T1-F09-*`, `T3-PAIR-10`). |
+| **Google Maps SDK & Unified `/api/map/feed`** | `SmartAidMapView`, `LiveMapPage`, `SpatialMapComponent`, `MapService.java`, `MapController.java`, `build.gradle.kts` | **VERIFIED** | Official `google_maps_flutter` (`flutter_map`/`latlong2` removed), `--dart-define=GOOGLE_MAPS_API_KEY` + Android `manifestPlaceholders` + iOS `Info.plist` placeholder, role-scoped 5-layer feed (`T1-F05-*`, `T1-F08-*`, `T1-F10-*`, `T2-F05-*`, `T2-F08-*`). |
+| **Smart ER, Hospital Capacity & Disaster Mode (`V9`)** | `SmartErService.java`, `HospitalService.java`, `DisasterService.java`, `DisasterModeState.java`, `AnalyticsService.java` | **VERIFIED** | Live congestion updates propagate across `/api/hospitals`, `/api/smart-er`, and `/api/map/feed`; persistent V9 `disaster_mode_state` & START triage tagging; 3-strategy `LOCAL_SANDBOX` research benchmarks (`T1-F04-*`, `T1-F06-*`, `T3-PAIR-08`). |
+| **Connected Healthcare (8 Portals)** | `Pharmacy*`, `BloodBank*`, `Laboratory*`, `MedicalProvider*`, `Handover*`, `OrganizationPortalPage` | **VERIFIED** | Pharmacy OTC & medical delivery tracking, Blood Bank inventory & requests, Lab appointments & `PUT /result`, Doctor telemedicine & ED handovers (`HealthcareServiceTest`, `T1-F07-04..05`, `T3-PAIR-11..14`, `T4-SCEN-04`, `test-multi-device-simulation.ps1`). |
+| **Web ECC Command Center & Live Bidirectional Sync** | `web-dashboard/src/app/app.ts`, `SpatialMapComponent`, `IncidentSocket`, `ActiveEmergencyPage`, `VolunteerDashboardPage`, `EmsDashboardPage` | **VERIFIED** | Web ECC auto-polls every 5s + displays explicit offline banner on HTTP `0/502/504`; Mobile subscribes to STOMP `/topic/incidents/{id}` (`IncidentSocket`) + background poll timers; EN `LTR` & AR `RTL` verified (`app.spec.ts`, Lighthouse A11y `100/100`, live Chrome sync confirmed). |
 
 ---
 
@@ -50,8 +39,10 @@ All documented and requested routes have been implemented and validated:
 - `GET /api/hospitals` (Verified hospitals directory)
 - `GET /api/aed-devices` (Verified AED directory)
 - `GET /api/ambulances` (Fleet management)
-- `GET /api/analytics/overview` & `/api/analytics/research/smart-er-comparison` (Executive analytics)
-- `WS /ws` (STOMP broker over WebSocket with JWT handshake)
+- `GET /api/map/feed` (Role-scoped 5-layer spatial feed)
+- `POST /api/ems/incidents/{incidentId}/assign-responders` (Multi-responder dispatch up to 3 responders)
+- `GET /api/analytics/dashboard`, `/api/analytics/research/smart-er-comparison`, `/api/analytics/sandbox-status`
+- `WS /ws` (STOMP broker over WebSocket with JWT handshake & `/topic/incidents/{id}` authorization)
 
 ---
 

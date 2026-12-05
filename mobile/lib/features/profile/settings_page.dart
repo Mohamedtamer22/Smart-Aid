@@ -7,6 +7,7 @@ import '../../core/settings/settings_controller.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/server_config_dialog.dart';
+import '../notifications/notification_preferences_page.dart';
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -52,6 +53,41 @@ class SettingsPage extends ConsumerWidget {
             ),
             const SizedBox(height: 10),
             _ServerConfigCard(isArabic: isAr),
+            const SizedBox(height: 22),
+            SectionHeader(title: l.text('notifications')),
+            const SizedBox(height: 10),
+            QaCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppTheme.warning.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.notifications_active_outlined,
+                    color: AppTheme.warning,
+                    size: 20,
+                  ),
+                ),
+                title: Text(
+                  l.text('notificationPreferences'),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+                subtitle: Text(
+                  l.text('fcmSandboxStatus'),
+                  style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const NotificationPreferencesPage(),
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: 22),
             SectionHeader(title: l.text('accessibility')),
             const SizedBox(height: 10),
@@ -288,7 +324,11 @@ class _ServerConfigCardState extends State<_ServerConfigCard> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.public_rounded, size: 16, color: AppTheme.blue),
+                const Icon(
+                  Icons.public_rounded,
+                  size: 16,
+                  color: AppTheme.blue,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(

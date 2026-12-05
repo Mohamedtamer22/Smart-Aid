@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
+import '../notifications/notification_preferences_page.dart';
 import '../notifications/notifications_controller.dart';
 import '../notifications/notifications_page.dart';
 import '../training/training_courses_page.dart';
@@ -169,12 +170,24 @@ class UserProfilePage extends ConsumerWidget {
           const SizedBox(height: 10),
           QaCard(
             padding: EdgeInsets.zero,
-            child: _row(
-              context,
-              Icons.settings_rounded,
-              AppTheme.navyBlue,
-              l.text('settings'),
-              () => _go(context, const SettingsPage()),
+            child: Column(
+              children: [
+                _row(
+                  context,
+                  Icons.tune_rounded,
+                  AppTheme.warning,
+                  l.text('notificationPreferences'),
+                  () => _go(context, const NotificationPreferencesPage()),
+                ),
+                const Divider(height: 1),
+                _row(
+                  context,
+                  Icons.settings_rounded,
+                  AppTheme.navyBlue,
+                  l.text('settings'),
+                  () => _go(context, const SettingsPage()),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 22),

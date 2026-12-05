@@ -4,10 +4,12 @@ import '../../core/localization/app_localizations.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets/app_widgets.dart';
 import '../../shared/widgets/language_toggle_button.dart';
+import '../../shared/widgets/notification_bell_button.dart';
 import '../analytics/analytics_page.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
 import '../disaster/disaster_management_page.dart';
+import '../map/live_map_page.dart';
 import '../resources/nearby_resources_page.dart';
 import 'admin_audit_logs_page.dart';
 import 'admin_controller.dart';
@@ -60,6 +62,14 @@ class AdminDashboardPage extends ConsumerWidget {
         ),
         actions: [
           const LanguageToggleButton(isCompact: true),
+          const NotificationBellButton(),
+          IconButton(
+            tooltip: l.text('liveMap'),
+            icon: const Icon(Icons.map_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const LiveMapPage()),
+            ),
+          ),
           IconButton(
             tooltip: l.text('retry'),
             icon: const Icon(Icons.refresh_rounded),
@@ -196,6 +206,19 @@ class AdminDashboardPage extends ConsumerWidget {
               const SizedBox(height: 10),
 
               _AdminNavCard(
+                icon: Icons.map_rounded,
+                iconColor: AppTheme.blue,
+                title: l.text('liveMap'),
+                subtitle: isAr
+                    ? 'عرض خريطة الطوارئ الحية والمستجيبين والمستشفيات'
+                    : 'View real-time emergency map, responders, and resources',
+                onTap: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => const LiveMapPage())),
+              ),
+              const SizedBox(height: 10),
+
+              _AdminNavCard(
                 icon: Icons.receipt_long_rounded,
                 iconColor: AppTheme.charcoal,
                 title: l.text('auditLogs'),
@@ -204,6 +227,17 @@ class AdminDashboardPage extends ConsumerWidget {
                     : 'Traceable immutable operations history with actors and events',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const AdminAuditLogsPage()),
+                ),
+              ),
+              const SizedBox(height: 14),
+              QaCard(
+                color: AppTheme.sky,
+                child: Text(
+                  l.text('prototypeBannerGeneral'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppTheme.navyBlue,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],

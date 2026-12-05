@@ -46,6 +46,27 @@ class AnalyticsPage extends ConsumerWidget {
                 title: l.text('analytics'),
                 subtitle: l.text('systemKpis'),
               ),
+              const SizedBox(height: 10),
+              QaCard(
+                color: AppTheme.sky,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    StatusPill(
+                      label: l.text('sandboxNotice'),
+                      color: AppTheme.blue,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      l.text('prototypeBannerGeneral'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppTheme.navyBlue,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 16),
               dashboardAsync.when(
                 loading: () => const Center(

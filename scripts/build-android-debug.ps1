@@ -19,8 +19,10 @@ if (-not (Test-Path -LiteralPath $nativeTemp)) {
 
 $previousTemp = $env:TEMP
 $previousTmp = $env:TMP
-$env:TEMP = $nativeTemp
-$env:TMP = $nativeTemp
+if ($env:TEMP -match '~') {
+    $env:TEMP = $nativeTemp
+    $env:TMP = $nativeTemp
+}
 
 try {
     Push-Location $mobileRoot
@@ -37,12 +39,17 @@ try {
             $activeIp = (Get-NetIPAddress -InterfaceIndex $defaultRoute.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress
         }
         if (-not $activeIp) {
-            $activeIp = '172.16.0.160'
+            $activeIp = '10.0.2.2'
         }
         $targetApiUrl = "http://${activeIp}:8080"
+        $mapsApiKey = if (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_MAPS_API_KEY)) {
+            $env:GOOGLE_MAPS_API_KEY.Trim()
+        } else {
+            'SMARTAID_PLACEHOLDER_UNSET_GOOGLE_MAPS_KEY'
+        }
         Write-Host "Targeting host API URL: $targetApiUrl" -ForegroundColor Cyan
 
-        & flutter build apk --debug --no-pub --dart-define=API_BASE_URL=$targetApiUrl
+        & flutter build apk --debug --no-pub --dart-define=API_BASE_URL=$targetApiUrl --dart-define=GOOGLE_MAPS_API_KEY=$mapsApiKey
         if ($LASTEXITCODE -ne 0) {
             throw "Flutter Android build failed with exit code $LASTEXITCODE."
         }
@@ -59,9 +66,6 @@ if (-not (Test-Path -LiteralPath $apk)) {
     throw "Flutter completed without producing the expected APK: $apk"
 }
 
-$rootApk = Join-Path $projectRoot 'SmartAid-V1.apk'
-Copy-Item -LiteralPath $apk -Destination $rootApk -Force
-
 $apkInfo = Get-Item -LiteralPath $apk
 Write-Host "Android debug APK built: $($apkInfo.FullName) ($([math]::Round($apkInfo.Length / 1MB, 1)) MB)" -ForegroundColor Green
-Write-Host "Copied to Project Root: $rootApk" -ForegroundColor Green
+Write-Host 'Note: SmartAid-V1.apk in project root is preserved untouched.' -ForegroundColor Gray

@@ -27,10 +27,11 @@ class AppConfig {
       if (saved != null && saved.trim().isNotEmpty) {
         final trimmed = saved.trim();
         final uri = Uri.tryParse(trimmed);
-        final isValid = uri != null &&
+        final isValid =
+            uri != null &&
             (uri.isScheme('http') || uri.isScheme('https')) &&
             uri.host.isNotEmpty &&
-            (uri.host.contains('.') || uri.host == 'localhost');
+            (uri.host.contains('.') || uri.host == 'localhost' || uri.host == '10.0.2.2');
         if (!isValid) {
           _currentBaseUrl = defaultBaseUrl;
           await prefs.remove(_prefKey);

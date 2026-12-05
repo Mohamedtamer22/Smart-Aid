@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Seeds an explicitly opt-in, fictional local demonstration scenario. */
 @Component
+@Order(1)
 @ConditionalOnProperty(prefix = "smartaid.demo", name = "seed", havingValue = "true")
 public class SmartAidDemoSeeder implements ApplicationRunner {
     public static final String USER_EMAIL = "demo.user@smartaid.local";
@@ -53,10 +55,11 @@ public class SmartAidDemoSeeder implements ApplicationRunner {
     private final IncidentStatusHistoryRepository history;
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwords;
+    private final DemoOrganizationLinkSynchronizer linkSynchronizer;
 
     public SmartAidDemoSeeder(UserAccountRepository users, RoleRepository roles, VolunteerProfileRepository volunteers,
             EmergencyTypeRepository emergencyTypes, IncidentRepository incidents, IncidentStatusHistoryRepository history,
-            JdbcTemplate jdbc, PasswordEncoder passwords) {
+            JdbcTemplate jdbc, PasswordEncoder passwords, DemoOrganizationLinkSynchronizer linkSynchronizer) {
         this.users = users;
         this.roles = roles;
         this.volunteers = volunteers;
@@ -65,6 +68,7 @@ public class SmartAidDemoSeeder implements ApplicationRunner {
         this.history = history;
         this.jdbc = jdbc;
         this.passwords = passwords;
+        this.linkSynchronizer = linkSynchronizer;
     }
 
     @Override
@@ -84,6 +88,7 @@ public class SmartAidDemoSeeder implements ApplicationRunner {
         seedHospitalData();
         seedResources();
         seedHealthcareNetwork();
+        linkSynchronizer.synchronize();
         seedScenarios(user);
         log.warn("Smart Aid DEMO MODE is active. Only fictional local accounts and simulated coordination data were seeded.");
         log.info("All 9 role demo accounts are ready (USER, VOLUNTEER, EMS, HOSPITAL, PHARMACIST, LAB_STAFF, BLOOD_BANK_STAFF, DOCTOR, ADMIN).");

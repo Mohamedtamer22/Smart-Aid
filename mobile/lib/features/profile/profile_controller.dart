@@ -8,22 +8,11 @@ final profileRepositoryProvider = Provider<ProfileRepository>(
 
 class MedicalProfileController extends AsyncNotifier<MedicalProfileData> {
   @override
-  Future<MedicalProfileData> build() async {
-    final repo = ref.read(profileRepositoryProvider);
-    _syncSilently(repo);
-    return repo.cachedOrFallbackMedicalProfile();
-  }
-
-  void _syncSilently(ProfileRepository repo) {
-    repo
-        .medicalProfile()
-        .then((fresh) {
-          state = AsyncData(fresh);
-        })
-        .catchError((_) {});
-  }
+  Future<MedicalProfileData> build() async =>
+      ref.read(profileRepositoryProvider).medicalProfile();
 
   Future<void> refresh() async {
+    state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(profileRepositoryProvider).medicalProfile(),
     );
@@ -45,22 +34,11 @@ final medicalProfileProvider =
 class EmergencyContactsController
     extends AsyncNotifier<List<EmergencyContactData>> {
   @override
-  Future<List<EmergencyContactData>> build() async {
-    final repo = ref.read(profileRepositoryProvider);
-    _syncSilently(repo);
-    return repo.cachedOrFallbackContacts();
-  }
-
-  void _syncSilently(ProfileRepository repo) {
-    repo
-        .contacts()
-        .then((fresh) {
-          state = AsyncData(fresh);
-        })
-        .catchError((_) {});
-  }
+  Future<List<EmergencyContactData>> build() async =>
+      ref.read(profileRepositoryProvider).contacts();
 
   Future<void> refresh() async {
+    state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(profileRepositoryProvider).contacts(),
     );

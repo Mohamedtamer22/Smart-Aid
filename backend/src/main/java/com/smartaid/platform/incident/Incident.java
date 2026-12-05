@@ -28,6 +28,15 @@ public class Incident {
     @Column(nullable = false) private double latitude;
     @Column(nullable = false) private double longitude;
     private String notes;
+    @Column(name = "triage_tag", length = 16) private String triageTag;
+    @Column(name = "triage_notes", length = 500) private String triageNotes;
+    @Column(name = "triage_updated_by") private UUID triageUpdatedBy;
+    @Column(name = "triage_updated_at") private Instant triageUpdatedAt;
+    @Column(name = "assigned_hospital_id") private UUID assignedHospitalId;
+    @Column(name = "assigned_ambulance_id") private UUID assignedAmbulanceId;
+    @Column(name = "assigned_doctor_id") private UUID assignedDoctorId;
+    @Column(name = "eta_to_scene_minutes") private Integer etaToSceneMinutes;
+    @Column(name = "eta_to_hospital_minutes") private Integer etaToHospitalMinutes;
     @Column(name = "created_at", nullable = false) private Instant createdAt;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt;
     protected Incident() { }
@@ -47,6 +56,26 @@ public class Incident {
     public double getLatitude() { return latitude; }
     public double getLongitude() { return longitude; }
     public String getNotes() { return notes; }
+    public String getTriageTag() { return triageTag; }
+    public String getTriageNotes() { return triageNotes; }
+    public UUID getTriageUpdatedBy() { return triageUpdatedBy; }
+    public Instant getTriageUpdatedAt() { return triageUpdatedAt; }
+    public UUID getAssignedHospitalId() { return assignedHospitalId; }
+    public void setAssignedHospitalId(UUID assignedHospitalId) { this.assignedHospitalId = assignedHospitalId; }
+    public UUID getAssignedAmbulanceId() { return assignedAmbulanceId; }
+    public void setAssignedAmbulanceId(UUID assignedAmbulanceId) { this.assignedAmbulanceId = assignedAmbulanceId; }
+    public UUID getAssignedDoctorId() { return assignedDoctorId; }
+    public void setAssignedDoctorId(UUID assignedDoctorId) { this.assignedDoctorId = assignedDoctorId; }
+    public Integer getEtaToSceneMinutes() { return etaToSceneMinutes; }
+    public void setEtaToSceneMinutes(Integer etaToSceneMinutes) { this.etaToSceneMinutes = etaToSceneMinutes; }
+    public Integer getEtaToHospitalMinutes() { return etaToHospitalMinutes; }
+    public void setEtaToHospitalMinutes(Integer etaToHospitalMinutes) { this.etaToHospitalMinutes = etaToHospitalMinutes; }
     public Instant getCreatedAt() { return createdAt; }
     public void moveTo(IncidentStatus status) { this.status = status; }
+    public void updateTriage(String tag, String notes, UUID actorId) {
+        this.triageTag = tag;
+        this.triageNotes = notes;
+        this.triageUpdatedBy = actorId;
+        this.triageUpdatedAt = Instant.now();
+    }
 }

@@ -15,6 +15,9 @@ public interface IncidentRepository extends JpaRepository<Incident, UUID> {
     List<Incident> findAllByOrderByCreatedAtDesc();
     boolean existsByNotes(String notes);
     boolean existsByIdAndReporterId(UUID id, UUID reporterId);
+    boolean existsByIdAndAssignedDoctorId(UUID id, UUID assignedDoctorId);
+    List<Incident> findByAssignedHospitalIdOrderByCreatedAtDesc(UUID assignedHospitalId);
+    List<Incident> findByAssignedDoctorIdOrderByCreatedAtDesc(UUID assignedDoctorId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select incident from Incident incident where incident.id = :id")
     java.util.Optional<Incident> findByIdForUpdate(@Param("id") UUID id);
