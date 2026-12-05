@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
+import 'package:latlong2/latlong.dart';
 import 'package:smartaid_mobile/core/localization/app_localizations.dart';
 import 'package:smartaid_mobile/core/theme/app_theme.dart';
 import 'package:smartaid_mobile/shared/widgets/smart_aid_map_view.dart';
@@ -103,10 +103,11 @@ void main() {
   );
 
   testWidgets(
-    'SmartAidMapView renders all 5 marker kinds, opens bottom info sheet, and injects GoogleMap builder',
+    'SmartAidMapView renders all 5 marker kinds, opens bottom info sheet, and injects the OpenStreetMap builder',
     (tester) async {
-      gmap.CameraPosition? capturedCam;
-      Set<gmap.Marker>? capturedMarkers;
+      LatLng? capturedCenter;
+      double? capturedZoom;
+      List<SmartAidMapMarker>? capturedMarkers;
 
       const markers = [
         SmartAidMapMarker(
@@ -174,7 +175,7 @@ void main() {
       await tester.tap(find.text('Dismiss'));
       await tester.pumpAndSettle();
 
-      // 2. Injectable GoogleMapWidgetBuilder receives GoogleMap CameraPosition & Marker Set
+      // 2. Injectable OpenStreetMap builder receives the current camera and markers.
       await tester.pumpWidget(
         _wrap(
           SmartAidMapView(
@@ -185,13 +186,14 @@ void main() {
             mapBuilder:
                 (
                   context, {
-                  required initialCameraPosition,
+                  required initialCenter,
+                  required initialZoom,
                   required markers,
                   required polylines,
-                  required myLocationEnabled,
-                  required onMapCreated,
+                  required showUserLocation,
                 }) {
-                  capturedCam = initialCameraPosition;
+                  capturedCenter = initialCenter;
+                  capturedZoom = initialZoom;
                   capturedMarkers = markers;
                   return const SizedBox.expand(child: Placeholder());
                 },
@@ -200,19 +202,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(capturedCam?.target.latitude, closeTo(30.0500, 1e-4));
-      expect(capturedCam?.target.longitude, closeTo(31.2400, 1e-4));
-      expect(capturedCam?.zoom, 14.5);
+      expect(capturedCenter?.latitude, closeTo(30.0500, 1e-4));
+      expect(capturedCenter?.longitude, closeTo(31.2400, 1e-4));
+      expect(capturedZoom, 14.5);
       expect(capturedMarkers?.length, 5);
       expect(
-        capturedMarkers!.map((m) => m.markerId.value),
+        capturedMarkers!.map((m) => m.id),
         containsAll(['inc-1', 'resp-1', 'hosp-1', 'aed-1', 'amb-1']),
       );
     },
   );
 
   testWidgets(
-    'SmartAidMapView degrades gracefully with placeholder key and renders interactive fallback',
+    'SmartAidMapView renders the interactive OpenStreetMap test fallback without an API key',
     (tester) async {
       await tester.pumpWidget(
         _wrap(
@@ -236,6 +238,12 @@ void main() {
 
       expect(find.byIcon(Icons.location_on), findsOneWidget);
       expect(find.byIcon(Icons.filter_list_rounded), findsOneWidget);
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+      expect(
+        smartAidOsmTileUrl,
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      );
+      expect(smartAidOsmUserAgentPackageName, 'com.smartaid.mobile');
     },
   );
 }

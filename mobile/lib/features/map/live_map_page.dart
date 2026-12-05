@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
+import 'package:latlong2/latlong.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/location/location_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -35,7 +35,7 @@ class LiveMapPage extends ConsumerStatefulWidget {
   final bool? initialShowAmbulances;
   final bool? initialShowIncidents;
   final bool? initialShowResponders;
-  final GoogleMapWidgetBuilder? mapBuilder;
+  final OpenStreetMapWidgetBuilder? mapBuilder;
 
   @override
   ConsumerState<LiveMapPage> createState() => _LiveMapPageState();
@@ -350,39 +350,42 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
     return list;
   }
 
-  Set<gmap.Polyline> _buildPolylines(MapFeed feed, MapFilterState filter) {
-    final set = <gmap.Polyline>{};
+  List<SmartAidMapPolyline> _buildPolylines(
+    MapFeed feed,
+    MapFilterState filter,
+  ) {
+    final lines = <SmartAidMapPolyline>[];
     if (filter.includeRoutes) {
       for (var i = 0; i < feed.routes.length; i++) {
         final route = feed.routes[i];
         if (route.coordinates.length < 2) continue;
-        set.add(
-          gmap.Polyline(
-            polylineId: gmap.PolylineId('feed_route_${route.incidentId}_$i'),
+        lines.add(
+          SmartAidMapPolyline(
+            id: 'feed_route_${route.incidentId}_$i',
             color: route.routeType == 'AMBULANCE_TO_INCIDENT'
                 ? const Color(0xFF7C3AED)
                 : AppTheme.blue,
             width: 4,
             points: route.coordinates
-                .map((c) => gmap.LatLng(c.latitude, c.longitude))
+                .map((c) => LatLng(c.latitude, c.longitude))
                 .toList(),
           ),
         );
       }
     }
     if (_activeRoute != null && _activeRoute!.coordinates.length >= 2) {
-      set.add(
-        gmap.Polyline(
-          polylineId: const gmap.PolylineId('selected_route'),
+      lines.add(
+        SmartAidMapPolyline(
+          id: 'selected_route',
           color: AppTheme.emergencyRed,
           width: 5,
           points: _activeRoute!.coordinates
-              .map((c) => gmap.LatLng(c.latitude, c.longitude))
+              .map((c) => LatLng(c.latitude, c.longitude))
               .toList(),
         ),
       );
     }
-    return set;
+    return lines;
   }
 
   (double, double) _resolveMapCenter(MapFeed? feed, LocationResult? loc) {
@@ -450,7 +453,9 @@ class _LiveMapPageState extends ConsumerState<LiveMapPage> {
         actions: [
           IconButton(
             onPressed: () => setState(() => _showLegend = !_showLegend),
-            icon: Icon(_showLegend ? Icons.layers_clear : Icons.layers_outlined),
+            icon: Icon(
+              _showLegend ? Icons.layers_clear : Icons.layers_outlined,
+            ),
             tooltip: l.text('mapLegend'),
           ),
           IconButton(

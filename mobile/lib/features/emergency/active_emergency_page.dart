@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
+import 'package:latlong2/latlong.dart';
 import 'package:stomp_dart_client/stomp_dart_client.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/network/api_client.dart';
@@ -152,7 +152,8 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
     final details = ref.watch(incidentDetailProvider(widget.incident.id));
     final liveIncident = details.value?.incident ?? widget.incident;
     final canCancel = _canCancelStatus(liveIncident.status);
-    final hospitals = liveIncident.assignedHospitalId != null &&
+    final hospitals =
+        liveIncident.assignedHospitalId != null &&
             !Platform.environment.containsKey('FLUTTER_TEST')
         ? ref.watch(verifiedHospitalsProvider).value
         : null;
@@ -167,7 +168,8 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
     }
     _maybeFetchHospitalRoute(liveIncident, selectedHospital);
 
-    final ambulances = liveIncident.assignedAmbulanceId != null &&
+    final ambulances =
+        liveIncident.assignedAmbulanceId != null &&
             !Platform.environment.containsKey('FLUTTER_TEST')
         ? ref.watch(ambulancesProvider).value
         : null;
@@ -181,17 +183,17 @@ class _ActiveEmergencyPageState extends ConsumerState<ActiveEmergencyPage> {
       }
     }
 
-    final polylines = <gmap.Polyline>{
+    final polylines = <SmartAidMapPolyline>[
       if (_hospitalRoute != null && _hospitalRoute!.coordinates.length >= 2)
-        gmap.Polyline(
-          polylineId: const gmap.PolylineId('active_hospital_route'),
+        SmartAidMapPolyline(
+          id: 'active_hospital_route',
           color: AppTheme.blue,
           width: 4,
           points: _hospitalRoute!.coordinates
-              .map((c) => gmap.LatLng(c.latitude, c.longitude))
+              .map((c) => LatLng(c.latitude, c.longitude))
               .toList(),
         ),
-    };
+    ];
 
     final mapMarkers = <SmartAidMapMarker>[
       SmartAidMapMarker(

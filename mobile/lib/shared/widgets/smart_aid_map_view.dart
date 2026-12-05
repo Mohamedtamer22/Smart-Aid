@@ -1,13 +1,21 @@
 import 'dart:io' show Platform;
 import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' as flutter_map;
 import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' as gmap;
+import 'package:latlong2/latlong.dart';
+
 import '../../core/localization/app_localizations.dart';
 import '../../core/location/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import 'app_widgets.dart';
+
+/// The public OSM endpoint and package identifier required by the tile policy.
+const smartAidOsmTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const smartAidOsmUserAgentPackageName = 'com.smartaid.mobile';
 
 /// Marker priority level for emergency incidents.
 enum EmergencyMarkerPriority {
@@ -19,12 +27,6 @@ enum EmergencyMarkerPriority {
     critical => AppTheme.emergencyRed,
     high => AppTheme.warning,
     standard => AppTheme.blue,
-  };
-
-  double get hue => switch (this) {
-    critical => gmap.BitmapDescriptor.hueRed,
-    high => gmap.BitmapDescriptor.hueOrange,
-    standard => gmap.BitmapDescriptor.hueAzure,
   };
 }
 
@@ -50,18 +52,6 @@ enum SmartAidMarkerKind {
     bloodBank => const Color(0xFFB91C1C),
     laboratory => const Color(0xFF6D28D9),
     medicalProvider => const Color(0xFF0F766E),
-  };
-
-  double defaultHue(EmergencyMarkerPriority priority) => switch (this) {
-    incident => priority.hue,
-    responder => gmap.BitmapDescriptor.hueBlue,
-    hospital => gmap.BitmapDescriptor.hueGreen,
-    aed => gmap.BitmapDescriptor.hueYellow,
-    ambulance => gmap.BitmapDescriptor.hueViolet,
-    pharmacy => gmap.BitmapDescriptor.hueGreen,
-    bloodBank => gmap.BitmapDescriptor.hueRose,
-    laboratory => gmap.BitmapDescriptor.hueMagenta,
-    medicalProvider => gmap.BitmapDescriptor.hueCyan,
   };
 
   IconData get icon => switch (this) {
@@ -114,20 +104,36 @@ class SmartAidMapMarker {
           : SmartAidMarkerKind.incident);
 }
 
-/// Optional builder hook allowing tests to inject a custom/fake GoogleMap widget.
-typedef GoogleMapWidgetBuilder =
+/// A route rendered over the OpenStreetMap tiles.
+class SmartAidMapPolyline {
+  const SmartAidMapPolyline({
+    required this.id,
+    required this.points,
+    required this.color,
+    this.width = 4,
+  });
+
+  final String id;
+  final List<LatLng> points;
+  final Color color;
+  final double width;
+}
+
+/// Optional builder hook for deterministic widget tests.
+typedef OpenStreetMapWidgetBuilder =
     Widget Function(
       BuildContext context, {
-      required gmap.CameraPosition initialCameraPosition,
-      required Set<gmap.Marker> markers,
-      required Set<gmap.Polyline> polylines,
-      required bool myLocationEnabled,
-      required void Function(gmap.GoogleMapController controller) onMapCreated,
+      required LatLng initialCenter,
+      required double initialZoom,
+      required List<SmartAidMapMarker> markers,
+      required List<SmartAidMapPolyline> polylines,
+      required bool showUserLocation,
     });
 
-/// Production map view for Smart Aid powered by the official Google Maps SDK
-/// ([gmap.GoogleMap]) on Android, with a pure-Flutter interactive placeholder
-/// in headless widget-test environments.
+/// Production map view backed by OpenStreetMap tiles through [flutter_map].
+///
+/// Tiles use the bounded, HTTP-header-aware cache built into `flutter_map`.
+/// No maps are pre-downloaded and the page remains usable when tiles fail.
 class SmartAidMapView extends StatefulWidget {
   const SmartAidMapView({
     super.key,
@@ -135,14 +141,12 @@ class SmartAidMapView extends StatefulWidget {
     required this.centerLongitude,
     this.zoom = 15.0,
     this.markers = const [],
-    this.polylines = const {},
+    this.polylines = const [],
     this.showUserLocation = true,
     this.showFilters = true,
     this.showPrototypeBanner = true,
-    this.preferGoogleMaps = true,
     this.height = 230,
     this.onMarkerSelected,
-    this.onMapCreated,
     this.mapBuilder,
     this.locationService = const LocationService(),
   });
@@ -151,15 +155,13 @@ class SmartAidMapView extends StatefulWidget {
   final double centerLongitude;
   final double zoom;
   final List<SmartAidMapMarker> markers;
-  final Set<gmap.Polyline> polylines;
+  final List<SmartAidMapPolyline> polylines;
   final bool showUserLocation;
   final bool showFilters;
   final bool showPrototypeBanner;
-  final bool preferGoogleMaps;
   final double height;
   final void Function(SmartAidMapMarker marker)? onMarkerSelected;
-  final void Function(gmap.GoogleMapController controller)? onMapCreated;
-  final GoogleMapWidgetBuilder? mapBuilder;
+  final OpenStreetMapWidgetBuilder? mapBuilder;
   final LocationService locationService;
 
   @override
@@ -167,20 +169,17 @@ class SmartAidMapView extends StatefulWidget {
 }
 
 class _SmartAidMapViewState extends State<SmartAidMapView> {
+  final flutter_map.MapController _mapController = flutter_map.MapController();
   Position? _userPosition;
   bool _locating = false;
-  gmap.GoogleMapController? _mapController;
+  bool _tileLoadFailed = false;
+  int _tileRetryEpoch = 0;
 
-  // Filter state
   bool _filterCriticalOnly = false;
   bool _showResponders = true;
   bool _showHospitals = true;
   bool _showAeds = true;
   bool _showAmbulances = true;
-
-  // Marker diffing cache
-  Set<gmap.Marker> _cachedGoogleMarkers = const {};
-  String _lastMarkerSignature = '';
 
   bool get _isTestEnvironment {
     try {
@@ -190,14 +189,9 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
     }
   }
 
-  bool get _shouldUseGoogleMaps =>
-      widget.mapBuilder != null ||
-      (widget.preferGoogleMaps && !_isTestEnvironment);
-
   @override
   void initState() {
     super.initState();
-    _rebuildGoogleMarkersIfNeeded();
     if (widget.showUserLocation && !_isTestEnvironment) {
       _fetchUserLocation();
     }
@@ -206,25 +200,24 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
   @override
   void didUpdateWidget(covariant SmartAidMapView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _rebuildGoogleMarkersIfNeeded();
-
     final cameraChanged =
         (oldWidget.centerLatitude - widget.centerLatitude).abs() > 1e-6 ||
         (oldWidget.centerLongitude - widget.centerLongitude).abs() > 1e-6 ||
         (oldWidget.zoom - widget.zoom).abs() > 1e-4;
-    if (cameraChanged && _mapController != null) {
-      _mapController!.animateCamera(
-        gmap.CameraUpdate.newLatLngZoom(
-          gmap.LatLng(widget.centerLatitude, widget.centerLongitude),
+    if (cameraChanged && !_isTestEnvironment && widget.mapBuilder == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _mapController.move(
+          LatLng(widget.centerLatitude, widget.centerLongitude),
           widget.zoom,
-        ),
-      );
+        );
+      });
     }
   }
 
   @override
   void dispose() {
-    _mapController?.dispose();
+    _mapController.dispose();
     super.dispose();
   }
 
@@ -240,7 +233,6 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
         setState(() {
           _userPosition = result.position;
           _locating = false;
-          _rebuildGoogleMarkersIfNeeded();
         });
       }
     } catch (_) {
@@ -248,102 +240,29 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
     }
   }
 
-  List<SmartAidMapMarker> get _filteredMarkers {
-    return widget.markers
-        .where((m) {
-          final kind = m.effectiveKind;
-          if (_filterCriticalOnly &&
-              kind == SmartAidMarkerKind.incident &&
-              m.priority != EmergencyMarkerPriority.critical) {
-            return false;
-          }
-          if (!_showResponders && kind == SmartAidMarkerKind.responder) {
-            return false;
-          }
-          if (!_showHospitals && kind == SmartAidMarkerKind.hospital) {
-            return false;
-          }
-          if (!_showAeds && kind == SmartAidMarkerKind.aed) {
-            return false;
-          }
-          if (!_showAmbulances && kind == SmartAidMarkerKind.ambulance) {
-            return false;
-          }
-          return true;
-        })
-        .toList(growable: false);
-  }
-
-  void _rebuildGoogleMarkersIfNeeded() {
-    final visible = _filteredMarkers;
-    final buffer = StringBuffer();
-    for (final m in visible) {
-      buffer
-        ..write(m.id)
-        ..write('|')
-        ..write(m.latitude.toStringAsFixed(6))
-        ..write('|')
-        ..write(m.longitude.toStringAsFixed(6))
-        ..write('|')
-        ..write(m.title)
-        ..write('|')
-        ..write(m.subtitle ?? '')
-        ..write('|')
-        ..write(m.effectiveKind.index)
-        ..write('|')
-        ..write(m.priority.index)
-        ..write(';');
-    }
-    if (_userPosition != null && widget.showUserLocation) {
-      buffer
-        ..write('user|')
-        ..write(_userPosition!.latitude.toStringAsFixed(6))
-        ..write('|')
-        ..write(_userPosition!.longitude.toStringAsFixed(6));
-    }
-
-    final sig = buffer.toString();
-    if (sig == _lastMarkerSignature) return;
-    _lastMarkerSignature = sig;
-
-    final markers = <gmap.Marker>{};
-    for (final m in visible) {
-      final kind = m.effectiveKind;
-      markers.add(
-        gmap.Marker(
-          markerId: gmap.MarkerId(m.id),
-          position: gmap.LatLng(m.latitude, m.longitude),
-          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-            kind.defaultHue(m.priority),
-          ),
-          infoWindow: gmap.InfoWindow(
-            title: m.title,
-            snippet: m.subtitle,
-            onTap: () => _handleMarkerTap(m),
-          ),
-          onTap: () => _handleMarkerTap(m),
-        ),
-      );
-    }
-
-    if (_userPosition != null && widget.showUserLocation) {
-      markers.add(
-        gmap.Marker(
-          markerId: const gmap.MarkerId('user_location'),
-          position: gmap.LatLng(
-            _userPosition!.latitude,
-            _userPosition!.longitude,
-          ),
-          icon: gmap.BitmapDescriptor.defaultMarkerWithHue(
-            gmap.BitmapDescriptor.hueCyan,
-          ),
-          infoWindow: const gmap.InfoWindow(title: 'My Location'),
-        ),
-      );
-    }
-
-    _cachedGoogleMarkers = markers;
-  }
+  List<SmartAidMapMarker> get _filteredMarkers => widget.markers
+      .where((m) {
+        final kind = m.effectiveKind;
+        if (_filterCriticalOnly &&
+            kind == SmartAidMarkerKind.incident &&
+            m.priority != EmergencyMarkerPriority.critical) {
+          return false;
+        }
+        if (!_showResponders && kind == SmartAidMarkerKind.responder) {
+          return false;
+        }
+        if (!_showHospitals && kind == SmartAidMarkerKind.hospital) {
+          return false;
+        }
+        if (!_showAeds && kind == SmartAidMarkerKind.aed) {
+          return false;
+        }
+        if (!_showAmbulances && kind == SmartAidMarkerKind.ambulance) {
+          return false;
+        }
+        return true;
+      })
+      .toList(growable: false);
 
   void _handleMarkerTap(SmartAidMapMarker marker) {
     if (marker.onTap != null) {
@@ -471,149 +390,130 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
     final hasAmbulances = widget.markers.any(
       (m) => m.effectiveKind == SmartAidMarkerKind.ambulance,
     );
-
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setSheetState) {
-            final isAr = AppLocalizations.of(context).isArabic;
-            return SafeArea(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isAr ? 'تصفية بيانات الخريطة' : 'Map Layers & Filters',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final isAr = AppLocalizations.of(context).isArabic;
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isAr ? 'تصفية بيانات الخريطة' : 'Map Layers & Filters',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
                     ),
-                    const SizedBox(height: 14),
+                  ),
+                  const SizedBox(height: 14),
+                  SwitchListTile(
+                    title: Text(
+                      isAr ? 'الحالات الحرجة فقط' : 'Critical Incidents Only',
+                    ),
+                    subtitle: Text(
+                      isAr
+                          ? 'إظهار البلاغات ذات الأولوية القصوى'
+                          : 'Filter out standard priority calls',
+                    ),
+                    value: _filterCriticalOnly,
+                    activeThumbColor: AppTheme.emergencyRed,
+                    onChanged: (value) {
+                      setSheetState(() => _filterCriticalOnly = value);
+                      setState(() => _filterCriticalOnly = value);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      isAr
+                          ? 'عرض مركبات الإسعاف والمتطوعين'
+                          : 'Show Responders',
+                    ),
+                    subtitle: Text(
+                      isAr
+                          ? 'تتبع أماكن المستجيبين المتجهين للموقع'
+                          : 'Display volunteer and responder locations',
+                    ),
+                    value: _showResponders,
+                    activeThumbColor: AppTheme.blue,
+                    onChanged: (value) {
+                      setSheetState(() => _showResponders = value);
+                      setState(() => _showResponders = value);
+                    },
+                  ),
+                  SwitchListTile(
+                    title: Text(
+                      isAr ? 'عرض المستشفيات المعتمدة' : 'Show Hospitals',
+                    ),
+                    subtitle: Text(
+                      isAr
+                          ? 'مراكز الطوارئ المعتمدة من المنظومة'
+                          : 'Display verified trauma centres',
+                    ),
+                    value: _showHospitals,
+                    activeThumbColor: AppTheme.success,
+                    onChanged: (value) {
+                      setSheetState(() => _showHospitals = value);
+                      setState(() => _showHospitals = value);
+                    },
+                  ),
+                  if (hasAeds)
                     SwitchListTile(
                       title: Text(
-                        isAr ? 'الحالات الحرجة فقط' : 'Critical Incidents Only',
+                        isAr ? 'عرض أجهزة الصدمات (AED)' : 'Show AED Devices',
                       ),
-                      subtitle: Text(
-                        isAr
-                            ? 'إظهار البلاغات ذات الأولوية القصوى'
-                            : 'Filter out standard priority calls',
-                      ),
-                      value: _filterCriticalOnly,
-                      activeThumbColor: AppTheme.emergencyRed,
-                      onChanged: (val) {
-                        setSheetState(() => _filterCriticalOnly = val);
-                        setState(() {
-                          _filterCriticalOnly = val;
-                          _rebuildGoogleMarkersIfNeeded();
-                        });
+                      value: _showAeds,
+                      activeThumbColor: const Color(0xFFD97706),
+                      onChanged: (value) {
+                        setSheetState(() => _showAeds = value);
+                        setState(() => _showAeds = value);
                       },
                     ),
+                  if (hasAmbulances)
                     SwitchListTile(
                       title: Text(
-                        isAr
-                            ? 'عرض مركبات الإسعاف والمتطوعين'
-                            : 'Show Responders',
+                        isAr ? 'عرض سيارات الإسعاف' : 'Show Ambulances',
                       ),
-                      subtitle: Text(
-                        isAr
-                            ? 'تتبع أماكن المستجيبين المتجهين للموقع'
-                            : 'Display volunteer and responder locations',
-                      ),
-                      value: _showResponders,
-                      activeThumbColor: AppTheme.blue,
-                      onChanged: (val) {
-                        setSheetState(() => _showResponders = val);
-                        setState(() {
-                          _showResponders = val;
-                          _rebuildGoogleMarkersIfNeeded();
-                        });
+                      value: _showAmbulances,
+                      activeThumbColor: const Color(0xFF7C3AED),
+                      onChanged: (value) {
+                        setSheetState(() => _showAmbulances = value);
+                        setState(() => _showAmbulances = value);
                       },
                     ),
-                    SwitchListTile(
-                      title: Text(
-                        isAr ? 'عرض المستشفيات المعتمدة' : 'Show Hospitals',
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.navy,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
-                      subtitle: Text(
-                        isAr
-                            ? 'مراكز الطوارئ المعتمدة من المنظومة'
-                            : 'Display verified trauma centres',
-                      ),
-                      value: _showHospitals,
-                      activeThumbColor: AppTheme.success,
-                      onChanged: (val) {
-                        setSheetState(() => _showHospitals = val);
-                        setState(() {
-                          _showHospitals = val;
-                          _rebuildGoogleMarkersIfNeeded();
-                        });
-                      },
+                      child: Text(isAr ? 'تطبيق' : 'Apply Filters'),
                     ),
-                    if (hasAeds)
-                      SwitchListTile(
-                        title: Text(
-                          isAr ? 'عرض أجهزة الصدمات (AED)' : 'Show AED Devices',
-                        ),
-                        value: _showAeds,
-                        activeThumbColor: const Color(0xFFD97706),
-                        onChanged: (val) {
-                          setSheetState(() => _showAeds = val);
-                          setState(() {
-                            _showAeds = val;
-                            _rebuildGoogleMarkersIfNeeded();
-                          });
-                        },
-                      ),
-                    if (hasAmbulances)
-                      SwitchListTile(
-                        title: Text(
-                          isAr ? 'عرض سيارات الإسعاف' : 'Show Ambulances',
-                        ),
-                        value: _showAmbulances,
-                        activeThumbColor: const Color(0xFF7C3AED),
-                        onChanged: (val) {
-                          setSheetState(() => _showAmbulances = val);
-                          setState(() {
-                            _showAmbulances = val;
-                            _rebuildGoogleMarkersIfNeeded();
-                          });
-                        },
-                      ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.navy,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Text(isAr ? 'تطبيق' : 'Apply Filters'),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            );
-          },
-        );
-      },
+            ),
+          );
+        },
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final activeFilters = _activeFilterCount;
     return SizedBox(
       height: widget.height,
       child: Stack(
@@ -632,9 +532,11 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(20),
-              child: _shouldUseGoogleMaps
-                  ? _buildGoogleMap()
-                  : _buildHeadlessPlaceholderMap(),
+              child: widget.mapBuilder != null
+                  ? _buildInjectedMap()
+                  : _isTestEnvironment
+                  ? _buildHeadlessPlaceholderMap()
+                  : _buildOpenStreetMap(),
             ),
           ),
           if (widget.showFilters)
@@ -685,8 +587,8 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              activeFilters > 0
-                                  ? '$activeFilters Active'
+                              _activeFilterCount > 0
+                                  ? '$_activeFilterCount Active'
                                   : 'Filters',
                               style: const TextStyle(
                                 fontSize: 11,
@@ -702,10 +604,56 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
                 ],
               ),
             ),
+          if (_tileLoadFailed)
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: widget.showPrototypeBanner ? 66 : 34,
+              child: Semantics(
+                liveRegion: true,
+                label: 'Map tiles could not be loaded',
+                child: Material(
+                  color: AppTheme.deepNavy.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_rounded,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 7),
+                        const Expanded(
+                          child: Text(
+                            'Map tiles are unavailable. Check your internet connection.',
+                            style: TextStyle(color: Colors.white, fontSize: 11),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _tileLoadFailed = false;
+                            _tileRetryEpoch++;
+                          }),
+                          child: const Text(
+                            'Retry',
+                            style: TextStyle(color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (widget.showPrototypeBanner)
             Positioned(
               left: 10,
-              bottom: 10,
+              bottom: 34,
               right: 10,
               child: IgnorePointer(
                 child: Align(
@@ -733,43 +681,130 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
                 ),
               ),
             ),
+          const Positioned(
+            right: 10,
+            bottom: 8,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: Colors.white),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  child: Text(
+                    '© OpenStreetMap contributors',
+                    style: TextStyle(fontSize: 10, color: AppTheme.navy),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildGoogleMap() {
-    _rebuildGoogleMarkersIfNeeded();
-    final initialCam = gmap.CameraPosition(
-      target: gmap.LatLng(widget.centerLatitude, widget.centerLongitude),
-      zoom: widget.zoom,
-    );
-    void handleCreated(gmap.GoogleMapController controller) {
-      _mapController = controller;
-      widget.onMapCreated?.call(controller);
-    }
+  Widget _buildInjectedMap() => widget.mapBuilder!(
+    context,
+    initialCenter: LatLng(widget.centerLatitude, widget.centerLongitude),
+    initialZoom: widget.zoom,
+    markers: _filteredMarkers,
+    polylines: widget.polylines,
+    showUserLocation: widget.showUserLocation,
+  );
 
-    if (widget.mapBuilder != null) {
-      return widget.mapBuilder!(
-        context,
-        initialCameraPosition: initialCam,
-        markers: _cachedGoogleMarkers,
-        polylines: widget.polylines,
-        myLocationEnabled: widget.showUserLocation,
-        onMapCreated: handleCreated,
-      );
-    }
+  Widget _buildOpenStreetMap() => flutter_map.FlutterMap(
+    mapController: _mapController,
+    options: flutter_map.MapOptions(
+      initialCenter: LatLng(widget.centerLatitude, widget.centerLongitude),
+      initialZoom: widget.zoom,
+      minZoom: 3,
+      maxZoom: 19,
+      backgroundColor: const Color(0xFFEAF2FA),
+    ),
+    children: [
+      flutter_map.TileLayer(
+        key: ValueKey('osm_tile_layer_$_tileRetryEpoch'),
+        urlTemplate: smartAidOsmTileUrl,
+        userAgentPackageName: smartAidOsmUserAgentPackageName,
+        tileProvider: flutter_map.NetworkTileProvider(
+          cachingProvider:
+              flutter_map.BuiltInMapCachingProvider.getOrCreateInstance(
+                maxCacheSize: 256 * 1024 * 1024,
+              ),
+        ),
+        errorTileCallback: (_, _, _) {
+          if (mounted && !_tileLoadFailed) {
+            setState(() => _tileLoadFailed = true);
+          }
+        },
+      ),
+      if (widget.polylines.isNotEmpty)
+        flutter_map.PolylineLayer(
+          polylines: [
+            for (final route in widget.polylines)
+              flutter_map.Polyline(
+                points: route.points,
+                color: route.color,
+                strokeWidth: route.width,
+                strokeCap: StrokeCap.round,
+                strokeJoin: StrokeJoin.round,
+              ),
+          ],
+        ),
+      flutter_map.MarkerLayer(markers: _mapMarkers),
+    ],
+  );
 
-    return gmap.GoogleMap(
-      initialCameraPosition: initialCam,
-      markers: _cachedGoogleMarkers,
-      polylines: widget.polylines,
-      myLocationEnabled: widget.showUserLocation,
-      myLocationButtonEnabled: false,
-      zoomControlsEnabled: false,
-      mapToolbarEnabled: false,
-      compassEnabled: true,
-      onMapCreated: handleCreated,
+  List<flutter_map.Marker> get _mapMarkers => [
+    for (final marker in _filteredMarkers)
+      flutter_map.Marker(
+        point: LatLng(marker.latitude, marker.longitude),
+        width: 46,
+        height: 46,
+        alignment: Alignment.topCenter,
+        child: _markerWidget(marker),
+      ),
+    if (_userPosition != null && widget.showUserLocation)
+      flutter_map.Marker(
+        key: const ValueKey('map_marker_user_location'),
+        point: LatLng(_userPosition!.latitude, _userPosition!.longitude),
+        width: 24,
+        height: 24,
+        child: Container(
+          decoration: BoxDecoration(
+            color: AppTheme.blue,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 3),
+            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 4)],
+          ),
+        ),
+      ),
+  ];
+
+  Widget _markerWidget(SmartAidMapMarker marker) {
+    final kind = marker.effectiveKind;
+    final color = kind.defaultColor(marker.priority);
+    return Semantics(
+      button: true,
+      label: marker.title,
+      child: Tooltip(
+        message: marker.title,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: ValueKey('map_marker_${marker.id}'),
+            borderRadius: BorderRadius.circular(24),
+            onTap: () => _handleMarkerTap(marker),
+            child: Center(
+              child: Icon(
+                kind.icon,
+                color: color,
+                size: 36,
+                shadows: const [Shadow(blurRadius: 4)],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -784,7 +819,6 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
             ? constraints.maxHeight
             : widget.height;
         final spanDeg = 0.04 / math.pow(2.0, (widget.zoom - 13.0).clamp(-3, 4));
-
         Offset project(double lat, double lon) {
           final dx =
               ((lon - widget.centerLongitude) / spanDeg) * (width * 0.42);
@@ -824,7 +858,7 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
                     border: Border.all(color: AppTheme.border),
                   ),
                   child: Text(
-                    'Google Maps (${widget.centerLatitude.toStringAsFixed(3)}, ${widget.centerLongitude.toStringAsFixed(3)})',
+                    'OpenStreetMap test view (${widget.centerLatitude.toStringAsFixed(3)}, ${widget.centerLongitude.toStringAsFixed(3)})',
                     style: const TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,
@@ -858,31 +892,17 @@ class _SmartAidMapViewState extends State<SmartAidMapView> {
                     );
                   },
                 ),
-              for (final m in visible)
+              for (final marker in visible)
                 Builder(
                   builder: (_) {
-                    final pos = project(m.latitude, m.longitude);
-                    final kind = m.effectiveKind;
-                    final color = kind.defaultColor(m.priority);
+                    final pos = project(marker.latitude, marker.longitude);
                     return Positioned(
                       left: pos.dx - 22,
                       top: pos.dy - 22,
-                      child: Semantics(
-                        button: true,
-                        label: m.title,
-                        child: Tooltip(
-                          message: m.title,
-                          child: InkWell(
-                            key: ValueKey('map_marker_${m.id}'),
-                            borderRadius: BorderRadius.circular(24),
-                            onTap: () => _handleMarkerTap(m),
-                            child: SizedBox(
-                              width: 44,
-                              height: 44,
-                              child: Icon(kind.icon, color: color, size: 36),
-                            ),
-                          ),
-                        ),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: _markerWidget(marker),
                       ),
                     );
                   },
@@ -934,7 +954,7 @@ class _PolylineOverlayPainter extends CustomPainter {
     required this.project,
   });
 
-  final Set<gmap.Polyline> polylines;
+  final List<SmartAidMapPolyline> polylines;
   final Offset Function(double lat, double lon) project;
 
   @override
@@ -943,22 +963,22 @@ class _PolylineOverlayPainter extends CustomPainter {
       if (polyline.points.length < 2) continue;
       final paint = Paint()
         ..color = polyline.color
-        ..strokeWidth = polyline.width.toDouble().clamp(2.0, 8.0)
+        ..strokeWidth = polyline.width.clamp(2.0, 8.0)
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
-      final path = Path();
+      final path = ui.Path();
       final first = project(
         polyline.points.first.latitude,
         polyline.points.first.longitude,
       );
       path.moveTo(first.dx, first.dy);
-      for (var i = 1; i < polyline.points.length; i++) {
-        final pt = project(
-          polyline.points[i].latitude,
-          polyline.points[i].longitude,
+      for (var index = 1; index < polyline.points.length; index++) {
+        final point = project(
+          polyline.points[index].latitude,
+          polyline.points[index].longitude,
         );
-        path.lineTo(pt.dx, pt.dy);
+        path.lineTo(point.dx, point.dy);
       }
       canvas.drawPath(path, paint);
     }

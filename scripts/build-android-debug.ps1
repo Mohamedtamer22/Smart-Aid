@@ -42,14 +42,9 @@ try {
             $activeIp = '10.0.2.2'
         }
         $targetApiUrl = "http://${activeIp}:8080"
-        $mapsApiKey = if (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_MAPS_API_KEY)) {
-            $env:GOOGLE_MAPS_API_KEY.Trim()
-        } else {
-            'SMARTAID_PLACEHOLDER_UNSET_GOOGLE_MAPS_KEY'
-        }
         Write-Host "Targeting host API URL: $targetApiUrl" -ForegroundColor Cyan
 
-        & flutter build apk --debug --no-pub --dart-define=API_BASE_URL=$targetApiUrl --dart-define=GOOGLE_MAPS_API_KEY=$mapsApiKey
+        & flutter build apk --debug --no-pub --dart-define=API_BASE_URL=$targetApiUrl
         if ($LASTEXITCODE -ne 0) {
             throw "Flutter Android build failed with exit code $LASTEXITCODE."
         }

@@ -10,8 +10,7 @@ runtime execution performance.
 
 [CmdletBinding()]
 param(
-    [string]$ApiUrl,
-    [string]$GoogleMapsApiKey
+    [string]$ApiUrl
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,18 +61,10 @@ try {
             $ApiUrl = "http://${activeIp}:8080"
         }
 
-        $mapsApiKey = if (-not [string]::IsNullOrWhiteSpace($GoogleMapsApiKey)) {
-            $GoogleMapsApiKey.Trim()
-        } elseif (-not [string]::IsNullOrWhiteSpace($env:GOOGLE_MAPS_API_KEY)) {
-            $env:GOOGLE_MAPS_API_KEY.Trim()
-        } else {
-            'SMARTAID_PLACEHOLDER_UNSET_GOOGLE_MAPS_KEY'
-        }
-
         Write-Host "Targeting host API URL: $ApiUrl" -ForegroundColor Cyan
 
         Write-Host "Compiling native AOT Release APK..." -ForegroundColor Cyan
-        & flutter build apk --release --no-pub --dart-define=API_BASE_URL=$ApiUrl --dart-define=GOOGLE_MAPS_API_KEY=$mapsApiKey
+        & flutter build apk --release --no-pub --dart-define=API_BASE_URL=$ApiUrl
         if ($LASTEXITCODE -ne 0) {
             throw "Flutter Android release build failed with exit code $LASTEXITCODE."
         }
