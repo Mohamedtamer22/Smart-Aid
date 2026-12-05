@@ -1,3 +1,16 @@
+# Historical Google Maps Integration Notes — Superseded
+
+> [!WARNING]
+> **This is not the current map setup guide.** The current mobile repository no longer depends on `google_maps_flutter`. It uses `flutter_map`, `latlong2`, and OpenStreetMap raster tiles. Do not follow the API-key, billing, Gradle placeholder, or Google Maps troubleshooting instructions in the historical material below.
+
+For the current implementation, see [OpenStreetMap Integration and Tile Policy](openstreetmap-integration.md).
+
+The material below is retained as a historical record of the previous Google Maps integration. It is not evidence that Google Maps is currently enabled, configured, or required by the mobile application.
+
+---
+
+## Historical reference — previous implementation only
+
 # Google Maps SDK Integration Guide — Smart Aid Mobile
 
 > **Safety & Compliance Notice (Prototype Only):** Smart Aid integrates the official `google_maps_flutter` SDK exclusively for interactive **map display and authorized geospatial visualization**. It does **NOT** enable or bill Google Routes API, Directions API, Places API, traffic-aware routing, turn-by-turn navigation, or paid ETA calculations. Smart Aid is a safety-aware coordination prototype, not a certified medical device, HIPAA-regulated clinical store, or official emergency dispatch authority (`123` / `911`).

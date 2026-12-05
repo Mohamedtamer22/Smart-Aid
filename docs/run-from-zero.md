@@ -1,116 +1,135 @@
-# Run Smart Aid from zero on Windows
+# Run Smart Aid from Zero on Windows
 
-Smart Aid runs natively on one computer. It does not use Docker, Docker Compose, a VM, or containerized services.
+This guide prepares a local, native Windows development environment. Smart Aid is a research prototype; use fictional demo data only.
 
-## 1. Install the native prerequisites
+## 1. Install prerequisites
 
-Install these once:
+Install:
 
-- Java 21 LTS (the backend is compiled for Java 21)
-- Flutter SDK and Android Studio with the Android SDK
-- PostgreSQL 18 with the PostGIS extension
-- Git
+- Java JDK 21 or later
+- PostgreSQL 18 with PostGIS
+- Flutter 3.44.8 / Dart 3.12.2 toolchain
+- Android Studio and Android SDK (for Android builds)
+- Node.js and npm (for Angular)
+- Git and Git LFS
 
-Open a fresh PowerShell window in the project root and confirm Flutter's Android toolchain:
+Check the Flutter toolchain:
 
 ```powershell
 flutter doctor
 ```
 
-Install any Android SDK licenses or components reported by `flutter doctor` before continuing.
+Resolve the required Android SDK licenses and components reported by Flutter Doctor before building for Android.
 
-## 2. Create the local database
+## 2. Clone the repository
+
+```powershell
+git lfs install
+git clone https://github.com/Mohamedtamer22/Smart-Aid.git
+cd Smart-Aid
+git lfs pull
+```
+
+## 3. Create PostgreSQL database
 
 1. Open [database/bootstrap.sql](../database/bootstrap.sql).
-2. Replace `replace-with-a-long-unique-database-password` with a new local-only password.
-3. In **pgAdmin Query Tool** while connected as the PostgreSQL administrator, run the entire script.
+2. Replace the placeholder password with a strong local-only password.
+3. Run the full script in pgAdmin Query Tool as a PostgreSQL administrator.
+4. Confirm that `smartaid`, `smartaid_user`, PostGIS, and pgcrypto were created.
 
-It creates the `smartaid` database, the `smartaid_user` local account, PostGIS, and `pgcrypto`. Do not commit the chosen password.
+Flyway applies migrations V1–V10 when the backend starts. Do not edit the schema manually to skip migrations.
 
-## 3. Configure the local environment
+## 4. Configure environment
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set:
+Set `DB_PASSWORD` to the same password used in the bootstrap script and set `JWT_SECRET` to a cryptographically random value of at least 32 bytes. Keep `.env` private and out of Git.
 
-- `DB_PASSWORD` to the same password used in `bootstrap.sql`
-- `JWT_SECRET` to a random value of at least 32 bytes
-- `SMARTAID_DEMO_SEED=true` for the fictional presentation scenario
+For physical-device or LAN dashboard use, configure `CORS_ALLOWED_ORIGINS` for the exact trusted web origin. Do not expose the local API directly to the public internet.
 
-If multiple JDKs are installed, set `SMARTAID_JAVA_HOME` to the Java 21 installation. The project scripts otherwise detect a compatible JDK automatically.
+## 5. Start PostgreSQL and backend
 
-## 4. Start the local stack
-
-From the project root:
+The one-click launcher is the simplest route. From the repository root:
 
 ```powershell
-.\scripts\start-demo.ps1
+.\scripts\run-all.ps1
 ```
 
-This checks PostgreSQL on `localhost:5432`, starts Spring Boot at `http://localhost:8080` if required, applies Flyway migrations, and creates only fictional presentation data.
+Or double-click [START_SMART_AID.bat](../START_SMART_AID.bat).
 
-Confirm the backend:
+This launcher uses the PostgreSQL 18 helper, starts Spring Boot with fictional demo seeding, waits for API health, and launches the Angular dashboard. The PostgreSQL helper expects the standard Windows path `C:\Program Files\PostgreSQL\18`; start PostgreSQL manually if your installation uses another path.
 
-- Health: `http://localhost:8080/actuator/health`
-- API documentation: `http://localhost:8080/swagger-ui/index.html`
+Confirm:
 
-The root URL (`http://localhost:8080/`) is intentionally protected and returns `401`; the Flutter application is the user interface.
+- Health: http://localhost:8080/actuator/health
+- API documentation: http://localhost:8080/swagger-ui/index.html
+- Web dashboard: http://localhost:4200
 
-## 5. Run the Flutter app
+## 6. Run Flutter on a device
 
-In a second PowerShell window:
+Open another PowerShell terminal:
 
 ```powershell
-cd mobile
+Set-Location .\mobile
 flutter pub get
 ```
 
-Choose exactly one target command:
+Select the API address for the device:
 
-| Target | Command |
-| --- | --- |
-| Android emulator | `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=GOOGLE_MAPS_API_KEY=YOUR_KEY` |
-| Windows desktop or Chrome | `flutter run --dart-define=API_BASE_URL=http://localhost:8080` |
-| Physical device | `flutter run --dart-define=API_BASE_URL=http://YOUR_PC_LAN_IP:8080 --dart-define=GOOGLE_MAPS_API_KEY=YOUR_KEY` |
+| Target | Run command |
+|---|---|
+| Android Emulator | `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080` |
+| Windows / local browser | `flutter run --dart-define=API_BASE_URL=http://localhost:8080` |
+| Physical Android phone | `flutter run --dart-define=API_BASE_URL=http://YOUR_PC_LAN_IP:8080` |
 
-For a physical device, add the matching local origin to `CORS_ALLOWED_ORIGINS` in `.env`, keep the device on the same trusted network, and do not expose the development API to the public internet. The Android debug manifest permits local HTTP only for development; production deployment must use HTTPS.
+A physical phone and PC must be on the same trusted network. Use the PC's reachable LAN IPv4 address and permit the local development connection through Windows Firewall.
 
-Do not open `mobile/web/index.html` with a `file:///` URL: Flutter Web must be started with `flutter run` (or served from `mobile/build/web` after a web build). Opening the source HTML file directly produces a blank page.
+The current map dependency is `flutter_map` with OpenStreetMap tiles. A Google Maps API key is not required. See [OpenStreetMap integration](openstreetmap-integration.md) for attribution, caching, and tile-use boundaries.
 
-## 6. Use the fictional presentation accounts
+## 7. Run the web dashboard manually (optional)
 
-| Workspace | Email | Password |
-| --- | --- | --- |
-| Citizen experience | `demo.user@smartaid.local` | `SmartAidDemo2026!` |
-| Volunteer workspace | `demo.volunteer@smartaid.local` | `SmartAidDemo2026!` |
-| EMS control center | `demo.ems@smartaid.local` | `SmartAidDemo2026!` |
-
-These accounts are strictly local fictional seed data. See [demo-runbook.md](demo-runbook.md) for a safe presentation sequence.
-
-## 7. Verify everything before presenting
-
-Run these commands from the project root:
+If you did not use the unified launcher, start the Angular app:
 
 ```powershell
-.\scripts\verify-all.ps1
-.\scripts\test-e2e-all-tiers.ps1 -Tier All -BaseUrl http://127.0.0.1:8080
-.\scripts\test-multi-device-simulation.ps1
-.\scripts\build-android-debug.ps1
+Set-Location .\web-dashboard
+npm ci
+npm start -- --host 0.0.0.0 --port 4200
+```
+
+Open http://localhost:4200.
+
+## 8. Demo data and safety
+
+The local launcher opts into fictional demo seed data. The accounts and records are for controlled presentations only. See [demo-runbook.md](demo-runbook.md) for the demo workflow.
+
+Do not use the prototype for a real emergency or medical decision. It does not dispatch official emergency services, provide a validated diagnosis, guarantee responder acceptance, or verify live hospital capacity.
+
+## 9. Build APK and run checks
+
+Build the Android demonstration APK from the repository root:
+
+```powershell
 .\scripts\build-android-release.ps1 -ApiUrl http://YOUR_PC_LAN_IP:8080
 ```
 
-Release APK builds output `mobile/build/app/outputs/flutter-apk/app-release.apk` and copy to `SmartAid-V2.apk` at the repo root while leaving `SmartAid-V1.apk` untouched. See [Google Maps Integration](google-maps-integration.md) for API key setup (`--dart-define=GOOGLE_MAPS_API_KEY=...`, Android `manifestPlaceholders`, and iOS `Info.plist`).
+The helper copies the resulting APK to `SmartAid-V2.apk` at the repository root. The current recorded APK is debug-signed and is not production-distribution ready.
 
-The first checks backend tests, Flutter formatting/analysis/tests, and the read-only demo scenario. The second runs a fictional stateful workflow through registration, SOS, volunteer dispatch, authenticated WebSocket updates, EMS, Smart ER, and resolution. The final command creates the Android debug APK at:
-
-`mobile\build\app\outputs\flutter-apk\app-debug.apk`
-
-If an E2E run is interrupted, run:
+Run local checks:
 
 ```powershell
-.\scripts\cleanup-e2e.ps1
+Set-Location .\backend
+.\mvnw.cmd test
+
+Set-Location ..\mobile
+flutter analyze
+flutter test
+
+Set-Location ..\web-dashboard
+npm ci
+npm test -- --watch=false
+npm run build
 ```
 
-This only cancels incomplete, explicitly tagged fictional E2E records.
+Use [Final Laptop QA Report](implementation/FINAL_LAPTOP_QA_REPORT.md) for the latest dated results and explicitly recorded limitations. PostgreSQL-backed integration tests must target the isolated `smartaid_test` database, never the live `smartaid` database.
