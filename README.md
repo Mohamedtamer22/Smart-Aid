@@ -1,126 +1,178 @@
-<div align="center">
-  <h1>SMART AID</h1>
-  <h3>The Right Help. At The Right Time.</h3>
-  <p><strong>Emergency Response Coordination & Healthcare Support Platform</strong></p>
-  <p>
-    A human-in-the-loop software prototype for emergency intake, responder coordination,
-    EMS operations, and connected healthcare workflows.
-  </p>
-  <p>
-    <img src="https://img.shields.io/badge/Java-21%2B-orange?logo=openjdk&logoColor=white" alt="Java 21+" />
-    <img src="https://img.shields.io/badge/Spring%20Boot-3.5.7-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot 3.5.7" />
-    <img src="https://img.shields.io/badge/Flutter-Mobile%20Client-02569B?logo=flutter&logoColor=white" alt="Flutter" />
-    <img src="https://img.shields.io/badge/Angular-21-DD0031?logo=angular&logoColor=white" alt="Angular 21" />
-    <img src="https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 18" />
-    <img src="https://img.shields.io/badge/PostGIS-Geospatial-4169E1?logo=postgresql&logoColor=white" alt="PostGIS" />
-    <img src="https://img.shields.io/badge/Project-Research%20Prototype-596579" alt="Research prototype" />
-  </p>
-</div>
+<p align="center">
+  <img src="docs/assets/smartaid-animated-hero.svg" alt="Smart Aid — The Right Help. At The Right Time." width="100%" />
+</p>
 
-> [!IMPORTANT]
-> **Safety and scope:** Smart Aid is a research and software prototype for coordination and decision support. It is **not** an emergency dispatch authority, a medical device, a diagnostic system, or a substitute for national emergency numbers, licensed clinicians, or official emergency services. It does not guarantee responder availability, ambulance dispatch, hospital capacity, transport, or treatment. Demo records and resource data are fictional or locally maintained unless explicitly verified by an authorized source.
+<h1 align="center">SMART AID</h1>
+
+<p align="center">
+  <strong>The Right Help. At The Right Time.</strong><br/>
+  Emergency Response Coordination &amp; Healthcare Support Platform
+</p>
+
+<p align="center">
+  <a href="https://github.com/Mohamedtamer22/Smart-Aid"><img src="https://img.shields.io/badge/Project-Research%20Prototype-173B63?style=for-the-badge" alt="Research prototype"/></a>
+  <a href="https://github.com/Mohamedtamer22/Smart-Aid/commits/main"><img src="https://img.shields.io/badge/Branch-main-147D92?style=for-the-badge" alt="Main branch"/></a>
+  <img src="https://img.shields.io/badge/Java-21-orange?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 21"/>
+  <img src="https://img.shields.io/badge/Spring%20Boot-3.5.7-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" alt="Spring Boot 3.5.7"/>
+  <img src="https://img.shields.io/badge/Flutter-3.44.8-02569B?style=for-the-badge&logo=flutter&logoColor=white" alt="Flutter"/>
+  <img src="https://img.shields.io/badge/Angular-21-DD0031?style=for-the-badge&logo=angular&logoColor=white" alt="Angular 21"/>
+  <img src="https://img.shields.io/badge/PostgreSQL-18-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 18"/>
+</p>
+
+<p align="center">
+  <a href="#why-smart-aid">Why Smart Aid</a> •
+  <a href="#platform-at-a-glance">Platform</a> •
+  <a href="#features">Features</a> •
+  <a href="#architecture">Architecture</a> •
+  <a href="#get-started">Get Started</a> •
+  <a href="#quality--verification">Quality</a> •
+  <a href="#documentation">Documentation</a>
+</p>
 
 ---
 
-## Contents
+> [!IMPORTANT]
+> **Research prototype and safety boundary**
+>
+> Smart Aid is a human-in-the-loop software prototype for emergency coordination and healthcare-support workflows. It is **not** an emergency dispatch authority, certified medical device, diagnostic system, or substitute for Egypt's official emergency services, national emergency numbers, licensed clinicians, or other authorized responders.
+>
+> The prototype does not guarantee responder availability, ambulance dispatch, hospital capacity, transport, or treatment. Its triage and destination features provide decision support only. Demo accounts, incidents, and resource records are fictional or locally maintained unless explicitly verified by an authorized source. Never use this software as the sole basis for a real emergency or clinical decision.
 
-- [Overview](#overview)
-- [The problem](#the-problem)
-- [Core capabilities](#core-capabilities)
-- [Decision-support engines](#decision-support-engines)
-- [System architecture](#system-architecture)
-- [Technology stack](#technology-stack)
-- [Repository structure](#repository-structure)
-- [Getting started](#getting-started)
-- [Run the applications](#run-the-applications)
-- [Quality checks](#quality-checks)
-- [Verification snapshot](#verification-snapshot)
-- [Documentation and ISEF materials](#documentation-and-isef-materials)
-- [Current limitations](#current-limitations)
-- [Security principles](#security-principles)
-- [Contributing](#contributing)
+## Why Smart Aid
 
-## Overview
+Emergency response involves more than receiving an alert. Information must be captured, understood, routed to eligible people, coordinated across operational roles, and kept traceable as an incident progresses.
 
-**Smart Aid** is a full-stack emergency-response coordination and healthcare-support prototype. It brings several stages of an emergency workflow into one connected platform: a citizen can submit a manual SOS request, authorized responders can review and accept eligible incidents, and EMS personnel can manage incident progress and inspect explainable hospital recommendations.
+**Smart Aid** explores how a connected software platform can support that workflow through a mobile application, an Emergency Command Center, a backend API, and a geospatial database.
 
-The system includes a Flutter mobile client, an Angular web command center and organization portals, a Spring Boot backend, and a PostgreSQL database with PostGIS spatial support. The design emphasizes clear incident status, role-based access, auditable actions, geospatial awareness, and human oversight of operational decisions.
+The project is developed by **Team FirstLine**. Its guiding principle is:
 
-Smart Aid is developed by **Team FirstLine** as a software-systems project. Its guiding principle is simple: technology can help people coordinate information and resources, while emergency and clinical decisions remain with authorized humans.
+<p align="center">
+  <strong>Technology can improve coordination. Critical decisions stay with authorized humans.</strong>
+</p>
 
-## The problem
+## Platform at a glance
 
-During an emergency, useful information can be fragmented across callers, responders, dispatch teams, and healthcare facilities. Delays can occur when incident details, location, responder eligibility, and destination considerations are difficult to coordinate.
+<table>
+  <tr>
+    <td width="50%">
+      <h3>01 · Mobile experience</h3>
+      Flutter application for citizens, volunteers, and mobile operational workflows.
+    </td>
+    <td width="50%">
+      <h3>02 · Emergency Command Center</h3>
+      Angular dashboard for incident monitoring, dispatch coordination, maps, and organization portals.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <h3>03 · Backend services</h3>
+      Spring Boot modular monolith providing APIs, authentication, authorization, business rules, and supported real-time events.
+    </td>
+    <td width="50%">
+      <h3>04 · Spatial data layer</h3>
+      PostgreSQL 18, PostGIS, and Flyway for persistent records, geospatial queries, and schema evolution.
+    </td>
+  </tr>
+</table>
 
-Smart Aid explores a software workflow for organizing these activities:
+### The workflow
 
-1. Capture a manually initiated emergency request and its reported location.
-2. Structure user-reported indicators into a non-diagnostic priority suggestion.
-3. Identify eligible nearby responders using configurable operational criteria.
-4. Give EMS personnel an incident-management view and transparent destination recommendations.
-5. Preserve status changes and sensitive actions in an auditable system record.
+~~~mermaid
+flowchart LR
+    A["Citizen"] --> B["Manual SOS"]
+    B --> C["Incident intake"]
+    C --> D["Structured information"]
+    D --> E["Eligible responder ranking"]
+    E --> F["Human review & acceptance"]
+    F --> G["EMS coordination"]
+    G --> H["Explainable hospital comparison"]
+    H --> I["Authorized decision & audit trail"]
 
-The prototype evaluates software workflows and algorithms using controlled local data. It does not claim a measured reduction in real-world response time or clinically validated triage accuracy.
+    classDef citizen fill:#E8F4FF,stroke:#2477B8,color:#12324A
+    classDef human fill:#EAF8F0,stroke:#23865A,color:#143C2A
+    classDef support fill:#FFF1F2,stroke:#D83B55,color:#5A1724
+    class A,B citizen
+    class F,G,I human
+    class D,E,H support
+~~~
 
-## Core capabilities
+## Features
 
-### 1. Citizen mobile experience
+### Citizen mobile application
 
-- Manual SOS initiation with location capture and server confirmation.
-- Incident history, details, and status timeline.
-- Optional structured emergency check-in using user-reported information.
-- Personal medical profile and emergency-contact management, with consent-aware access rules.
+- Manually initiated SOS with location capture and server confirmation.
+- Incident history, detail views, and status timeline.
+- Optional structured check-in based on user-reported information.
+- Personal medical profile and emergency-contact workflows with access controls.
 - In-app notification inbox and incident updates.
-- English and Arabic localization, including right-to-left Arabic layouts.
-- Offline safety content and a local request queue that can synchronize after connectivity returns. **An offline request cannot alert responders until the device reconnects.**
+- English and Arabic localization, including right-to-left layouts.
+- Offline safety content and locally queued requests.
 
-### 2. Volunteer and first-responder workspace
+**Offline boundary:** A request queued while the phone has no connection cannot notify responders until connectivity returns and synchronization succeeds.
 
-- Volunteer readiness, availability, skills, and location updates.
-- Nearby incident visibility subject to server-side eligibility rules.
-- Dispatch ranking that considers operational fit, including location, estimated travel, skills, certification status, and availability.
-- Concurrency-safe mission acceptance and auditable mission-status progression.
-- Multi-responder task coordination for specialized response roles.
-- Training modules and quizzes. Any completion record is an internal application record, not an externally accredited qualification.
+### Volunteer and first-responder workspace
 
-### 3. EMS Emergency Command Center
+- Availability, readiness, skills, and location updates.
+- Nearby incident visibility governed by server-side eligibility rules.
+- Responder ranking using configurable operational factors, including proximity, estimated travel, skills, certification validity, and availability.
+- Mission acceptance with concurrency protection.
+- Auditable mission-status progression.
+- Multi-responder task coordination for supported response roles.
+- Training modules and quizzes.
 
-- Centralized incident queue and incident lifecycle management.
-- Authorized status transitions and an auditable incident timeline.
-- Volunteer and ambulance coordination views.
-- Explainable Smart ER hospital comparisons, including the factors contributing to each recommendation.
+Training completion is an internal application record; it is not an externally accredited qualification.
+
+### EMS Emergency Command Center
+
+- Centralized incident queue and lifecycle views.
+- Authorized status transitions and incident history.
+- Volunteer and ambulance coordination surfaces.
+- Explainable Smart ER hospital comparisons.
 - Human confirmation or override of a suggested destination.
-- Medical handover workflow between authorized operational roles.
-- Disaster-management and resource-overview workflows backed by the platform's configured data.
+- Medical handover and disaster-management workflows backed by configured platform data.
 
-### 4. Web portals and connected healthcare workflows
+The Command Center is an operational coordination interface for the prototype. It does not directly dispatch national emergency services.
 
-The Angular web application provides the Emergency Command Center and organization-oriented portal surfaces. The repository also contains workflow modules for healthcare resources and services, including hospitals, AED devices, pharmacies, laboratories, blood banks, medical providers, and medical delivery.
+### Healthcare and organization workflows
 
-These modules have different levels of integration maturity. Local records and seeded demonstration fixtures are not equivalent to live operational feeds from hospitals, pharmacies, laboratories, blood banks, or delivery providers. External provider connectivity must be configured and independently verified before any real-world use.
+The repository includes portal and workflow modules for:
 
-### 5. Security, identity, and traceability
+| Area | Workflow scope |
+|---|---|
+| Hospitals | Hospital information and destination-support workflows |
+| AED devices | AED resource information |
+| Pharmacies | Pharmacy-related workflows |
+| Laboratories | Laboratory-related workflows |
+| Blood banks | Blood-bank and blood-resource workflows |
+| Medical providers | Provider information and supported care workflows |
+| Medical delivery | Medical delivery-related workflows |
 
-- Password hashing and JWT-based authentication.
-- Refresh-token rotation and secure token storage in the mobile client.
-- Server-side role-based access control (RBAC); client-supplied role claims are not trusted.
-- User-owned data scoping for personal records and incident access.
+Integration maturity differs between modules. Local records and seeded fixtures are not equivalent to live feeds from external healthcare providers. Provider connectivity must be configured and independently verified before any real-world use.
+
+### Identity, security, and traceability
+
+- BCrypt password hashing and JWT-based authentication.
+- Refresh-token rotation and secure mobile token storage.
+- Server-side role-based access control (RBAC).
+- User-owned data scoping for supported personal records and incidents.
 - Auditable records for important incident and sensitive-data actions.
 - Authenticated STOMP/WebSocket communication for supported real-time updates.
 
+The backend—not the client UI—is the authority for access control.
+
 ## Decision-support engines
 
-Smart Aid uses transparent, deterministic logic in its current prototype. These components are designed to support human workflows, not replace professional judgment.
+Smart Aid currently uses **documented, deterministic logic** for its decision-support workflows. The current triage component is rule-based; it is not an AI/ML diagnostic model.
 
-| Component | What it does | Important boundary |
+| Component | Purpose | Boundary |
 |---|---|---|
-| **Structured triage** | Applies documented rules to user-reported emergency indicators and suggests a priority category. | Rule-based decision support only; it is not an AI/ML diagnostic model and has no clinically validated accuracy claim. |
-| **Smart Dispatch** | Filters and ranks eligible volunteers using operational factors such as proximity, estimated travel, skills, certification validity, and availability. | Ranking depends on the quality and freshness of locally available responder data; it does not guarantee that a responder will accept or arrive. |
-| **Smart ER** | Scores eligible hospital candidates using estimated travel time, critical-care capability, specialty alignment, and reported congestion. | Hospital capacity and congestion are based on stored/local data in the prototype, not verified live feeds. EMS personnel retain destination authority. |
+| Structured triage | Converts user-reported emergency indicators into a preliminary priority suggestion using documented rules. | Not a diagnosis; no clinically validated accuracy claim. |
+| Smart Dispatch | Filters and ranks eligible responders using operational suitability factors. | Ranking depends on local data quality and freshness; it cannot guarantee acceptance or arrival. |
+| Smart ER | Compares eligible hospital candidates using travel-time estimate, critical-care capability, specialty alignment, and reported congestion. | Uses stored/local resource data, not verified live hospital feeds. EMS retains destination authority. |
 
 ### Smart ER scoring model
 
-The current documented weighting is:
+The documented factor weights are:
 
 | Factor | Weight |
 |---|---:|
@@ -130,322 +182,387 @@ The current documented weighting is:
 | Reported congestion | 15% |
 | **Total** | **100%** |
 
-Each recommendation is accompanied by human-readable factors so an authorized operator can understand and, where appropriate, override the suggested ranking. Travel estimates are model-based estimates, not live traffic measurements or guaranteed arrival times.
+Recommendations expose their contributing factors so an authorized operator can review and override the ranking. Travel values are estimates, not live traffic measurements or guaranteed arrival times.
 
-## System architecture
+## Architecture
 
-```mermaid
-flowchart TD
-    subgraph Clients[User-facing applications]
-        Mobile[Flutter mobile client\nCitizen · Volunteer · EMS]
-        Web[Angular web application\nEmergency Command Center · Portals]
+Smart Aid uses a **modular monolith** backend. The Flutter and Angular clients communicate with the API; neither client connects directly to PostgreSQL.
+
+~~~mermaid
+flowchart TB
+    subgraph CLIENTS["Client applications"]
+        MOB["Flutter mobile<br/>Citizen · Volunteer · EMS"]
+        WEB["Angular 21<br/>Emergency Command Center · Portals"]
     end
 
-    Mobile -->|REST over HTTP(S)\nAuthenticated STOMP/WebSocket| API
-    Web -->|REST over HTTP(S)| API
-
-    subgraph Backend[Spring Boot modular backend]
-        API[Spring Boot API]
-        Security[Authentication · JWT · RBAC]
-        Incidents[Incident intake · Lifecycle · Audit]
-        Dispatch[Structured triage · Smart Dispatch]
-        SmartER[Smart ER · EMS workflows]
-        Healthcare[Resources · Training · Healthcare modules]
-        API --- Security
-        API --- Incidents
-        API --- Dispatch
-        API --- SmartER
-        API --- Healthcare
+    subgraph API_LAYER["Spring Boot 3.5.7 · Java 21"]
+        API["REST API"]
+        AUTH["Identity · JWT · RBAC"]
+        INC["Incident intake · Lifecycle · Audit"]
+        DISP["Structured triage · Smart Dispatch"]
+        ER["Smart ER · EMS workflows"]
+        HC["Healthcare · Resources · Notifications"]
+        WS["STOMP / WebSocket"]
+        API --> AUTH
+        API --> INC
+        API --> DISP
+        API --> ER
+        API --> HC
+        API <--> WS
     end
 
-    API -->|JPA / SQL| DB[(PostgreSQL 18\n+ PostGIS)]
-    Migrations[Flyway migrations V1–V10] --> DB
-```
+    DB[("PostgreSQL 18<br/>PostGIS")]
+    MIG["Flyway migrations<br/>V1–V10"]
 
-The backend is organized as a **modular monolith**. PostgreSQL is the system of record, PostGIS provides geospatial data support, and Flyway manages schema evolution. The clients communicate with the backend API; they do not connect directly to the database.
+    MOB -->|"HTTP(S) / REST<br/>supported STOMP events"| API
+    WEB -->|"HTTP(S) / REST<br/>supported real-time updates"| API
+    API -->|"JPA / SQL"| DB
+    MIG --> DB
 
-The supported development setup is native on a single Windows machine. Docker and container orchestration are not required by the current setup guide.
+    classDef client fill:#EAF4FF,stroke:#2778B8,color:#153653
+    classDef api fill:#EAF8F1,stroke:#26835A,color:#163E2C
+    classDef data fill:#FFF4E8,stroke:#C47A24,color:#553412
+    class MOB,WEB client
+    class API,AUTH,INC,DISP,ER,HC,WS api
+    class DB,MIG data
+~~~
+
+### Main communication paths
+
+| Path | Responsibility |
+|---|---|
+| REST over HTTP(S) | Application requests and business operations |
+| STOMP/WebSocket | Supported real-time updates |
+| JPA / SQL | Backend persistence |
+| Flyway | Versioned database migrations |
+| PostGIS | Spatial queries and geospatial storage |
 
 ## Technology stack
 
-| Layer | Technologies |
+| Layer | Current repository configuration |
 |---|---|
-| **Mobile** | Flutter, Dart, Riverpod, Dio, Flutter Secure Storage, Geolocator, Google Maps (`google_maps_flutter`), STOMP/WebSocket client |
-| **Web** | Angular 21, TypeScript, RxJS, Spatial Map & Multi-Responder ECC Console (EN LTR / AR RTL) |
-| **Backend** | Java 17 bytecode target on JDK 21+ runtime, Spring Boot 3.5.7, Spring Security, Spring Data JPA, Bean Validation, Spring WebSocket/STOMP, Actuator, Springdoc OpenAPI |
-| **Database** | PostgreSQL 18, PostGIS, Flyway migrations (V1–V10) |
-| **Build and tooling** | Maven Wrapper, Flutter tooling, npm, PowerShell scripts, Git, Git LFS |
+| Mobile | Flutter 3.44.8, Dart 3.12.2, Riverpod, Dio, Flutter Secure Storage, Geolocator |
+| Mobile maps | flutter_map, latlong2, OpenStreetMap standard raster tiles |
+| Web | Angular 21.2, TypeScript, RxJS, Leaflet |
+| Backend | Java 21, Spring Boot 3.5.7, Spring Security, Spring Data JPA, Bean Validation, WebSocket/STOMP, Actuator, Springdoc OpenAPI |
+| Database | PostgreSQL 18, PostGIS, Flyway migrations V1–V10 |
+| Testing | JUnit 5, Spring Boot Test, Flutter Test, Angular/Vitest |
+| Tooling | Maven Wrapper, Flutter tooling, npm, PowerShell, Git, Git LFS |
 
 ## Repository structure
 
-```text
+~~~text
 Smart-Aid/
-├── backend/                    # Spring Boot API and domain services
-├── mobile/                     # Flutter mobile application
-├── web-dashboard/              # Angular command center and portals
-├── database/                   # Native PostgreSQL bootstrap scripts
-├── scripts/                    # Windows setup, launch, build, and test helpers
-├── docs/                       # Architecture, API, security, UX, and runbooks
-├── Smart_Aid_ISEF_Submission/   # Research, audit, abstract, poster, and presentation files
-├── final_report.md             # Detailed project report
-├── .env.example                # Local environment template
+├── backend/                  # Spring Boot API, services, tests, migrations
+├── mobile/                   # Flutter Android / iOS / desktop client
+├── web-dashboard/            # Angular ECC and organization portals
+├── database/                 # Native PostgreSQL bootstrap scripts
+├── scripts/                  # Windows setup, launch, build, and QA helpers
+├── docs/
+│   ├── assets/                # README visual assets
+│   ├── agent/                 # Traceability and implementation audits
+│   └── implementation/        # QA, APK, feature, and integration reports
+├── SMARTAID_*_REPORT.md       # Project implementation and verification reports
+├── SmartAid-V1.apk            # Historical Android build (Git LFS)
+├── SmartAid-V2.apk            # Current repository Android build (Git LFS)
+├── final_report.md            # Detailed project report
+├── .env.example               # Local configuration template
 └── README.md
-```
+~~~
 
-## Getting started
+## Get started
 
-The following instructions describe the repository's native Windows development setup.
+The primary documented workflow is native development on Windows 10/11. Docker is not required.
 
 ### Prerequisites
 
-Install the tools relevant to the applications you plan to run:
+| Tool | Requirement |
+|---|---|
+| Git + Git LFS | Required to clone the full repository and retrieve APK artifacts |
+| Java JDK | 21 or later |
+| PostgreSQL | 18 |
+| PostGIS | Compatible extension for PostgreSQL 18 |
+| Flutter | 3.44.8 or compatible SDK |
+| Dart | 3.12.2 or compatible SDK |
+| Android Studio + Android SDK | Required for Android builds and emulator use |
+| Node.js + npm | Required for the Angular dashboard |
+| PowerShell | Used by the Windows helper scripts |
 
-- **Git** and **Git LFS** (required for large tracked objects in this repository).
-- **Java 21 or later** for the backend runtime.
-- **PostgreSQL 18** with the **PostGIS** extension.
-- **Flutter SDK** and **Android Studio / Android SDK** for the mobile client.
-- **Node.js and npm** for the Angular web application.
-- Windows PowerShell for the supplied `.ps1` helper scripts.
-
-> The repository contains large Git LFS objects, including generated build-related content. Allow several gigabytes of free disk space when cloning the full repository.
+> [!NOTE]
+> The repository contains large Git LFS objects, including Android APKs and generated build artifacts. A full clone may require several gigabytes of disk space.
 
 ### 1. Clone the repository
 
-```powershell
+~~~powershell
 git lfs install
 git clone https://github.com/Mohamedtamer22/Smart-Aid.git
 cd Smart-Aid
-```
+git lfs pull
+~~~
 
-### 2. Create the local database
+### 2. Provision PostgreSQL and PostGIS
 
-1. Open `database/bootstrap.sql`.
-2. Replace the placeholder database password with a strong, unique local password.
-3. Run the script in pgAdmin's Query Tool while connected as a PostgreSQL administrator.
-4. Keep the password for the local environment configuration step below.
+1. Open **database/bootstrap.sql**.
+2. Replace the example database password with a strong, unique local password.
+3. Execute the script using pgAdmin Query Tool while connected as a PostgreSQL administrator.
+4. Confirm that the **smartaid** database and **smartaid_user** role were created.
+5. Confirm the PostGIS and pgcrypto extensions are available.
 
-The bootstrap script creates the local `smartaid` database and `smartaid_user`, then enables PostGIS and `pgcrypto`. The backend applies the versioned schema migrations through Flyway when it starts.
+Flyway applies the repository's versioned migrations when the backend starts. Do not manually edit the schema to bypass migrations.
 
-### 3. Configure local environment variables
+### 3. Configure local environment
 
-Copy the example file:
-
-```powershell
+~~~powershell
 Copy-Item .env.example .env
-```
+~~~
 
-Edit `.env` and set at least:
+Edit **.env** and set:
 
-- `DB_PASSWORD` — the same password used in `database/bootstrap.sql`.
-- `JWT_SECRET` — a strong random secret of at least 32 bytes.
+- **DB_PASSWORD** — the password configured in the database bootstrap script.
+- **JWT_SECRET** — a cryptographically random secret of at least 32 bytes.
+- **CORS_ALLOWED_ORIGINS** — add the exact trusted local web origin if you open the Angular dashboard over your LAN.
 
-Keep `.env` local. It is intentionally excluded from version control. Values such as `GOOGLE_MAPS_API_KEY`, `MAP_API_KEY`, `NOTIFICATION_API_KEY`, and `AI_API_KEY` in `.env.example` are placeholders; pass `GOOGLE_MAPS_API_KEY` at Flutter build/run time via `--dart-define=GOOGLE_MAPS_API_KEY=...` (see [Google Maps integration guide](docs/google-maps-integration.md)). No paid Routes, Directions, Places, or live traffic ETA APIs are enabled.
+Keep the real **.env** file private. Never commit passwords, JWT secrets, API keys, tokens, or real patient/emergency data.
 
-### 4. Start the backend
+### 4. Start the local platform
 
-Open a PowerShell window at the repository root:
+From the repository root, run:
 
-```powershell
-cd backend
-.\mvnw.cmd spring-boot:run
-```
+~~~powershell
+.\scripts\run-all.ps1
+~~~
 
-The API runs on `http://localhost:8080` by default.
+Or double-click **START_SMART_AID.bat**.
 
-- Health check: `http://localhost:8080/actuator/health`
-- Interactive API documentation: `http://localhost:8080/swagger-ui/index.html`
+The unified launcher checks/starts the local PostgreSQL process, starts the Spring Boot API, waits for its health endpoint, and starts the Angular dashboard.
 
-### 5. Run the Flutter mobile application
+Default local addresses:
 
-Open a second terminal:
+| Service | Address |
+|---|---|
+| Angular Emergency Command Center | http://localhost:4200 |
+| Backend health | http://localhost:8080/actuator/health |
+| Swagger / OpenAPI | http://localhost:8080/swagger-ui/index.html |
+| Backend API | http://localhost:8080 |
 
-```powershell
+**Windows PostgreSQL note:** the supplied PostgreSQL helper expects the standard PostgreSQL 18 installation path under **C:\Program Files\PostgreSQL\18**. If PostgreSQL is installed elsewhere, start the correct local PostgreSQL 18 service manually before running the unified launcher.
+
+### 5. Run the Flutter application
+
+Open a second PowerShell terminal:
+
+~~~powershell
 cd mobile
 flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
-```
+~~~
 
-`10.0.2.2` is the Android emulator's route to the host computer. For Windows desktop, Chrome, or a local iOS simulator, use `http://localhost:8080`. For a physical device, configure the computer's trusted LAN address and the corresponding allowed origin in `.env`; do not expose the development API directly to the public internet.
+Use the appropriate API address for the target:
 
-### 6. Run the Angular web application
+| Target | API base URL |
+|---|---|
+| Android Emulator | http://10.0.2.2:8080 |
+| Windows / local browser | http://localhost:8080 |
+| Physical Android device | http://YOUR_PC_LAN_IP:8080 |
 
-Open another terminal:
+For a physical phone, connect the phone and development computer to the same trusted Wi-Fi network, use the computer's reachable LAN IPv4 address, and allow the required local development traffic through Windows Firewall. The mobile app also provides a server-configuration control for changing the API base URL at runtime.
 
-```powershell
+### 6. Run the Angular dashboard manually
+
+~~~powershell
 cd web-dashboard
-npm install
-npm start
-```
+npm ci
+npm start -- --host 0.0.0.0 --port 4200
+~~~
 
-Then open `http://localhost:4200`. Keep the backend running while using API-connected portal features.
+Open **http://localhost:4200**. Keep PostgreSQL and the backend running for API-connected dashboard features.
 
-### Optional: start the fictional demo scenario
+## OpenStreetMap configuration
 
-After PostgreSQL and `.env` are configured, the helper below can start the local API with the opt-in fictional presentation seed:
+The current mobile repository uses **flutter_map + OpenStreetMap**, not the Google Maps Flutter SDK. The map implementation currently references the standard OpenStreetMap raster tile endpoint and displays contributor attribution.
 
-```powershell
-cd ..
-.\scripts\start-demo.ps1
-```
+- No Google Maps API key is required for the current OpenStreetMap map implementation.
+- Map tiles require an internet connection.
+- The standard OSM tile service is best-effort and has no availability SLA.
+- The app must identify its tile requests, respect caching headers, and retain visible attribution.
+- Do not bulk-download tiles, prefetch large areas, or offer offline-map downloads from the standard OSM tile server.
 
-This script enables `SMARTAID_DEMO_SEED` for the launched process. Demo accounts, incidents, and resource records are fictional local fixtures; they must never be presented as live emergency-service data.
+See [OpenStreetMap integration and tile policy](docs/openstreetmap-integration.md).
 
-## Quality checks
+## Build the Android APK
 
-Run the checks from the relevant project directory.
+From the repository root:
 
-**Backend tests**
+~~~powershell
+.\scripts\build-android-release.ps1 -ApiUrl http://YOUR_PC_LAN_IP:8080
+~~~
 
-```powershell
+The helper builds the Flutter Android release APK and copies it to **SmartAid-V2.apk** in the repository root. Check the final script output for the generated artifact path.
+
+The APK currently recorded in the repository is a **debug-signed demonstration build**, not a production-distribution package. It has not been verified as installed and launched on a physical Android device as part of the recorded laptop QA. Use a private release keystore and complete device testing before external distribution.
+
+## Quality & verification
+
+The results below are dated evidence from the project's reports. They describe specific environments; they are not a blanket production-readiness statement.
+
+### Primary laptop QA — 5 December 2026
+
+| Area | Recorded result |
+|---|---|
+| Angular unit tests | **25 / 25 passed** |
+| Angular production build | **Succeeded** |
+| Flutter static analysis | **No issues found** |
+| Flutter tests | **97 / 97 passed** |
+| Android release build | **Succeeded; debug-signed** |
+| PostgreSQL-backed backend integration | **Blocked before assertions** because the local PostgreSQL service was stopped and the current Windows account could not start it |
+
+The backend QA report records 102 test executions: the non-PostgreSQL tests passed, while five PostgreSQL-backed integration test contexts could not initialize because the test database service was unavailable. Those tests were guarded to **smartaid_test**; the live **smartaid** database was not used or changed.
+
+<details>
+  <summary><strong>Backend integration limitation and QA notes</strong></summary>
+
+  - Three errors were reported in HealthcareWorkflowsPostgresIntegrationTest.
+  - Two errors were reported in PostgresOutboxAndStompIntegrationTest.
+  - The connection to 127.0.0.1:5432 was refused during Flyway initialization, before workflow assertions ran.
+  - No live database reset, drop, truncation, or migration was performed.
+  - The Angular build report also records a non-fatal initial-bundle budget warning and a Leaflet CommonJS optimization warning.
+  - Android device installation, visual smoke testing, and foreground/background notification behavior remain unverified in the recorded laptop QA.
+
+</details>
+
+### Earlier isolated delivery verification — 4 December 2026
+
+A separate verified delivery worktree recorded **102 / 102 backend tests passed**, **97 / 97 Flutter tests passed**, **25 / 25 Angular tests passed**, a successful Angular production build, and an HTTP 200 isolated backend health check.
+
+That earlier result belongs to a separate worktree and test environment. It must not be confused with the primary-laptop PostgreSQL service limitation recorded on 5 December.
+
+### Run checks locally
+
+**Backend**
+
+~~~powershell
 cd backend
 .\mvnw.cmd test
-```
+~~~
 
-**Flutter analysis and tests**
+**Flutter**
 
-```powershell
+~~~powershell
 cd mobile
 flutter analyze
 flutter test
-```
+~~~
 
-**Build the local Android demonstration APK**
+**Angular**
 
-```powershell
-cd mobile
-flutter build apk --release --dart-define=API_BASE_URL=http://10.0.2.2:8080 --dart-define=GOOGLE_MAPS_API_KEY=$env:GOOGLE_MAPS_API_KEY
-```
-
-For a physical device, replace `10.0.2.2` with the trusted LAN address of the development computer and configure the matching allowed origin. The checked-in release configuration uses debug signing for local demonstrations only; follow [Android release-signing guidance](mobile/android/RELEASE_SIGNING.md) before any external distribution.
-
-**Angular tests and production build**
-
-```powershell
+~~~powershell
 cd web-dashboard
+npm ci
 npm test -- --watch=false
 npm run build
-```
+~~~
 
-**Four-tier E2E harness dry run** (from the repository root)
+**Four-tier end-to-end harness dry run**
 
-```powershell
+Run from the repository root:
+
+~~~powershell
 .\scripts\test-e2e-all-tiers.ps1 -DryRun
-```
+~~~
 
-A dry run validates the harness path; it is not equivalent to a live end-to-end run against a fully provisioned environment.
+A dry run validates the harness path; it is not a live full-stack end-to-end execution.
 
-## Verification snapshot
+## Supported application roles
 
-### Primary laptop integration — 2026-12-05
+The backend defines nine application roles:
 
-| Area | Result |
-|---|---:|
-| Angular unit tests | 25 / 25 passed |
-| Angular production build | Completed successfully; `web-dashboard/dist/web-dashboard` exists |
-| Flutter static analysis | No issues found |
-| Flutter tests | 97 / 97 passed |
-| Android APK | Fresh release-mode APK built from the primary project; v2 signature verified, debug-signed |
-| PostgreSQL-backed integration tests | Blocked before execution because the local PostgreSQL service was stopped and this account could not start it; tests remained guarded to `smartaid_test` |
-
-The primary-laptop delivery is documented in [the final integration report](docs/implementation/FINAL_LAPTOP_INTEGRATION_REPORT.md), [QA report](docs/implementation/FINAL_LAPTOP_QA_REPORT.md), and [APK report](docs/implementation/FINAL_APK_REPORT.md). The database limitation is an environment-permission blocker, not a claim of successful live-database verification. Do not run database integration tests against the live `smartaid` database.
-
-### Verified delivery-worktree snapshot — 2026-12-04
-
-| Area | Result |
-|---|---:|
-| Spring Boot test suite (including PostgreSQL workflow and STOMP/outbox integration tests) | 102 / 102 passed |
-| Isolated Spring Boot runtime health endpoint | HTTP 200, `{"status":"UP"}` |
-| Flutter static analysis | No issues found |
-| Flutter tests | 97 / 97 passed |
-| Angular unit tests | 25 / 25 passed |
-| Angular production build | Completed successfully |
-| Android APK | Release-mode APK built and signature verified for local/debug use |
-
-The APK build is not production-distributable: it is debug-signed and was not installed on a device because no Android device or AVD was available. The test database was isolated as `smartaid_test`; the production `smartaid` database was inspected read-only and was not changed. See the [master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md), [integration report](SMARTAID_INTEGRATION_TEST_REPORT.md), [notification report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md), [healthcare report](SMARTAID_HEALTHCARE_MODULES_REPORT.md), [security/configuration report](SMARTAID_SECURITY_AND_CONFIGURATION_REPORT.md), and [release report](SMARTAID_RELEASE_REPORT.md) for exact commands, scope, and limitations.
-
-### Historical verification — 2026-11-18
-
-The following historical results are recorded in the repository's **V2 implementation verification report dated 2026-11-18**:
-
-| Area | Recorded result |
-|---|---:|
-| Spring Boot backend tests | 35 / 35 passed |
-| Flutter static analysis | 0 issues reported |
-| Flutter tests | 62 / 62 passed |
-| Angular production build | Build completed successfully |
-| Angular unit tests | 2 / 2 passed |
-| Four-tier E2E harness | 276 / 276 passed in **dry-run mode** |
-
-These are dated verification results, not a guarantee that every environment will reproduce them unchanged. The 276-stage harness result was a dry run; the report explicitly distinguishes it from a live execution of the full suite against the native database and backend.
-
-### Platform RBAC Roles (9 Supported Accounts)
-
-All clients (Flutter Android/iOS/Desktop and Angular ECC Web Dashboard) enforce server-authorized roles stored in PostgreSQL `user_roles`:
-
-- `USER` (Citizen) · `VOLUNTEER` · `EMS` · `HOSPITAL` · `ADMIN` · `PHARMACIST` · `LAB_STAFF` · `BLOOD_BANK_STAFF` · `DOCTOR`
-
-## Documentation and ISEF materials
-
-| Document | Description |
+| Role | Application area |
 |---|---|
-| [Architecture](docs/architecture.md) | System components and trust boundaries |
-| [Run from zero](docs/run-from-zero.md) | Detailed Windows setup guide |
-| [Setup & run](docs/SETUP_AND_RUN.md) | Environment setup, build, and local launch steps |
-| [Google Maps integration](docs/google-maps-integration.md) | `google_maps_flutter` configuration (`--dart-define`, Gradle, iOS, billing scope) |
-| [API contract](docs/api-contract.md) | API structure and conventions |
-| [Security review](docs/SECURITY_REVIEW.md) | Security and privacy review notes |
-| [Execution log](docs/agent/EXECUTION_LOG.md) | Verified command outputs, hashes, and hardware blockers |
-| [Final laptop integration](docs/implementation/FINAL_LAPTOP_INTEGRATION_REPORT.md) | Primary-project merge, preservation, and delivery evidence |
-| [Final laptop QA](docs/implementation/FINAL_LAPTOP_QA_REPORT.md) | Current primary-project test results and database-service limitation |
-| [Final APK report](docs/implementation/FINAL_APK_REPORT.md) | Fresh `SmartAid-V2.apk` identity, integrity, and signing evidence |
-| [Master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md) | Current Angular/Flutter/backend integration delivery |
-| [Integration and QA report](SMARTAID_INTEGRATION_TEST_REPORT.md) | Current automated verification results and limits |
-| [Notification system report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md) | Durable outbox, authorization, routing, and client synchronization |
-| [Healthcare modules report](SMARTAID_HEALTHCARE_MODULES_REPORT.md) | Workflow integration scope and external boundaries |
-| [Security and configuration report](SMARTAID_SECURITY_AND_CONFIGURATION_REPORT.md) | Credentials, RBAC, zero-PHI notifications, and release limitations |
-| [Smart ER](docs/smart-er.md) | Hospital recommendation logic |
-| [Smart Dispatch](docs/smart-dispatch.md) | Responder ranking and eligibility logic |
-| [Research plan](docs/research-plan.md) | Research framing and methodology |
-| [Final report](final_report.md) | Detailed project report |
-| [ISEF deliverables index](Smart_Aid_ISEF_Submission/README_Deliverables.md) | Catalog of submission materials |
-| [V2 implementation verification](Smart_Aid_ISEF_Submission/Implementation_Verification_Report_V2.md) | Feature and test verification snapshot |
-| [Presentation deck (PPTX)](Smart_Aid_ISEF_Submission/PowerPoint_Smart_Aid.pptx) | Project presentation |
-| [Presentation deck (PDF)](Smart_Aid_ISEF_Submission/PowerPoint_Smart_Aid.pdf) | PDF presentation export |
-| [Research abstract](Smart_Aid_ISEF_Submission/Abstract_Smart_Aid.txt) | Plain-text abstract |
+| USER | Citizen experience |
+| VOLUNTEER | Volunteer and responder workflows |
+| EMS | EMS operations |
+| HOSPITAL | Hospital-oriented workflows |
+| ADMIN | Administrative operations |
+| PHARMACIST | Pharmacy workflows |
+| LAB_STAFF | Laboratory workflows |
+| BLOOD_BANK_STAFF | Blood-bank workflows |
+| DOCTOR | Doctor-oriented workflows |
+
+These are application authorization roles. They do not establish external professional licensing or accreditation.
+
+## Downloads and project reports
+
+<p align="center">
+  <a href="SmartAid-V2.apk"><img src="https://img.shields.io/badge/Android-Download%20SmartAid--V2.apk-16845B?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK"/></a>
+  <a href="https://github.com/Mohamedtamer22/Smart-Aid/archive/refs/heads/main.zip"><img src="https://img.shields.io/badge/Source-Download%20ZIP-245B8F?style=for-the-badge&logo=github&logoColor=white" alt="Download source ZIP"/></a>
+</p>
+
+| Resource | Description |
+|---|---|
+| [SmartAid-V2.apk](SmartAid-V2.apk) | Android demonstration artifact tracked with Git LFS |
+| [Final project report](final_report.md) | Detailed project report |
+| [Master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md) | Current implementation overview |
+| [Integration test report](SMARTAID_INTEGRATION_TEST_REPORT.md) | Integration and test evidence |
+| [Final implementation report](SMARTAID_FINAL_IMPLEMENTATION_REPORT.md) | Implementation delivery record |
+| [Final QA report](SMARTAID_FINAL_QA_REPORT.md) | Latest primary-project QA record |
+| [Notification system report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md) | Notification architecture and synchronization |
+| [Healthcare modules report](SMARTAID_HEALTHCARE_MODULES_REPORT.md) | Healthcare workflow scope |
+| [Security and configuration report](SMARTAID_SECURITY_AND_CONFIGURATION_REPORT.md) | Security and environment notes |
+| [Release report](SMARTAID_RELEASE_REPORT.md) | APK and release configuration notes |
+| [Feature matrix](docs/implementation/FEATURE_MATRIX.md) | Feature scope and implementation status |
+| [Feature traceability matrix](docs/agent/FEATURE_TRACEABILITY_MATRIX.md) | Feature traceability |
+| [Implementation audit](docs/agent/IMPLEMENTATION_AUDIT.md) | Implementation audit notes |
+| [Known issues](docs/implementation/KNOWN_ISSUES.md) | Current known limitations and follow-up work |
+
+> [!WARNING]
+> The APK is a local demonstration build and is debug-signed. Before relying on the GitHub-hosted binary, reconcile its Git LFS object hash with the SHA-256 value in the [Final APK Report](docs/implementation/FINAL_APK_REPORT.md). Do not treat the artifact as production-ready or as a verified deployment package.
+
+## Security, privacy, and responsible use
+
+- Never commit .env, passwords, JWT secrets, API keys, tokens, or private credentials.
+- Use fictional data in demonstrations and automated tests.
+- Do not put real patient or emergency records into the repository.
+- Restrict development services to trusted local devices and networks.
+- Use HTTPS and production-grade secret management before deployment beyond local development.
+- Enforce authorization on the backend and minimize exposure of personal or medical information.
+- Keep recommendations explainable and subject to authorized human review.
 
 ## Current limitations
 
-Smart Aid is a controlled prototype, not a production emergency-response service. The following boundaries are important:
+Smart Aid is a controlled research and software prototype, not a production emergency-response service.
 
-- **No official emergency dispatch integration:** the prototype does not directly dispatch national EMS, police, fire, or other official emergency services.
-- **No live provider feeds by default:** hospital capacity, congestion, AED, pharmacy, laboratory, blood-bank, medical-provider, and delivery data may be local or seeded demonstration records.
-- **No autonomous medical diagnosis:** triage is deterministic and rule-based. It has not been clinically validated as a diagnostic or treatment system.
-- **No guaranteed route or ETA:** travel times are estimates and do not represent verified live road conditions.
-- **Offline behavior is limited:** offline guides and queued requests can be stored locally, but an emergency request cannot reach responders until connectivity is restored.
-- **No production deployment claim:** real-world use would require security hardening, privacy and regulatory review, clinical governance, verified data sources, operational agreements, and supervised field evaluation.
-
-## Security principles
-
-- Never commit `.env`, passwords, JWT secrets, API keys, tokens, or private credentials.
-- Use fictional data for demos and automated tests. Do not store real patient or emergency records in the repository.
-- Restrict development access to trusted local devices and networks.
-- Use HTTPS and production-grade secret management before any deployment beyond local development.
-- Treat all recommendations and status dashboards as decision-support tools requiring authorized human oversight.
+- It does not dispatch official EMS, police, fire, or other national emergency services.
+- It does not provide autonomous medical diagnosis or clinically validated triage.
+- It does not guarantee that a volunteer accepts a mission or reaches an incident.
+- Hospital capacity, congestion, and healthcare-resource data may be local or seeded demonstration records.
+- Travel-time values are estimates, not verified live traffic or guaranteed ETAs.
+- Offline request queueing does not notify responders until synchronization succeeds.
+- External provider feeds, production push credentials, and production map/routing services require separate configuration and validation.
+- Real-world deployment would require security, privacy, regulatory, clinical-governance, data-source, operational, and field-evaluation work.
 
 ## Contributing
 
-Contributions should preserve the project's safety boundaries and evidence-based documentation. For a change:
+Contributions should preserve the existing architecture and the project's safety boundaries.
 
 1. Create a focused branch from the current default branch.
-2. Keep secrets and real personal or medical data out of commits.
-3. Add or update tests for the affected workflow.
-4. Update the relevant API, architecture, and verification documentation.
-5. Run the backend, mobile, and/or web checks affected by the change before opening a pull request.
+2. Inspect the existing implementation before changing it.
+3. Preserve unrelated user work and repository history.
+4. Keep secrets and real personal or medical data out of commits.
+5. Add or update tests for the affected workflow.
+6. Update API, architecture, security, and verification documentation.
+7. Report exactly which checks were run and which could not run.
 
----
+## Team
 
-<div align="center">
-  <strong>SMART AID</strong><br />
-  <em>The Right Help. At The Right Time.</em><br />
-  Built by Team FirstLine
-</div>
+<p align="center">
+  <img src="Smart%20Aid.png" alt="Smart Aid project logo" width="180"/>
+</p>
+
+<p align="center">
+  <strong>TEAM FIRSTLINE</strong><br/>
+  <em>SMART AID — The Right Help. At The Right Time.</em>
+</p>
+
+<p align="center">
+  <sub>Built with a focus on responsible technology, connected workflows, and human-centered emergency coordination.</sub>
+</p>
