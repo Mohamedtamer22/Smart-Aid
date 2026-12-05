@@ -1,126 +1,190 @@
 # Set Up and Run Smart Aid
 
-Smart Aid is an integrated emergency-response and healthcare-coordination research prototype (never a certified medical device or a replacement for official emergency numbers `123` / `911`).
+Smart Aid is a native development prototype consisting of a Flutter mobile client, Angular Emergency Command Center, Spring Boot API, and PostgreSQL/PostGIS database. It is not an official emergency dispatch service or a medical device.
 
----
+> [!IMPORTANT]
+> Use fictional demonstration data only. Do not store real patient or emergency records in this local project. Do not expose the development API to the public internet.
 
-## 1. System Requirements & Architecture
+## 1. Current prerequisites
 
-- **Operating System:** Windows 10/11 (native workflow primary target), Linux, or macOS (desktop/web; Android APK requires Android SDK, iOS build requires macOS + Xcode).
-- **Backend:** Java 21 LTS (compiling Java 17 bytecode via Maven Wrapper `./mvnw` or `.\mvnw.cmd`). Use `.\scripts\use-backend-java.ps1` on Windows.
-- **Mobile:** Flutter 3.44.8+ and Dart 3.12.2+ with Android SDK + `google_maps_flutter` (`--dart-define=GOOGLE_MAPS_API_KEY=...`).
-- **Web Dashboard:** Node.js + Angular 21 CLI (`web-dashboard/`).
-- **Database:** PostgreSQL 18 + PostGIS listening on `127.0.0.1:5432` (46 application tables managed forward-only by Flyway `V1`–`V9` with Hibernate `ddl-auto: validate`).
-- **API & Broker:** Spring Boot 3.5.7 on port `8080` with 24 REST controllers (121 endpoint mappings) and STOMP WebSocket broker on `/ws`.
+| Tool | Required configuration |
+|---|---|
+| Operating system | Windows 10/11 is the primary documented workflow |
+| Java | JDK 21 or later |
+| Backend | Spring Boot 3.5.7; Java 21 compiler target |
+| Database | PostgreSQL 18 with PostGIS and pgcrypto |
+| Schema | Flyway migrations V1–V10 |
+| Mobile | Flutter 3.44.8 / Dart 3.12.2 toolchain |
+| Mobile maps | `flutter_map` + `latlong2` + OpenStreetMap tiles |
+| Web | Node.js, npm, Angular 21 |
+| Version control | Git and Git LFS |
 
----
+The repository contains large Git LFS objects, including APKs and generated build artifacts. A full clone can require several gigabytes.
 
-## 2. Quick Start Commands
+## 2. Clone the repository
 
-### Option A: Unified Launcher (Recommended on Windows)
-Double-click `START_SMART_AID.bat` or run:
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\run-all.ps1
+git lfs install
+git clone https://github.com/Mohamedtamer22/Smart-Aid.git
+cd Smart-Aid
+git lfs pull
 ```
-This verifies PostgreSQL (`5432`), starts Spring Boot (`8080`, `SMARTAID_DEMO_SEED=true`), and starts the Angular ECC Web Dashboard (`4200`).
 
-### Step 1: Database Verification
-Smart Aid expects PostgreSQL running locally with database `smartaid` and role `smartaid_user`:
+## 3. Create the local database
+
+1. Open `database/bootstrap.sql`.
+2. Replace its example password with a strong, unique local password.
+3. Execute the script in pgAdmin Query Tool while connected as a PostgreSQL administrator.
+4. Verify that the `smartaid` database and `smartaid_user` role exist.
+5. Verify the PostGIS and pgcrypto extensions are available.
+
+Flyway applies the versioned schema migrations when the backend starts. Do not manually change the schema to bypass migration history.
+
+The supplied Windows PostgreSQL launcher expects PostgreSQL 18 under `C:\Program Files\PostgreSQL\18`. If PostgreSQL is installed elsewhere, start the correct PostgreSQL 18 service manually or adjust the local launcher path before using the one-click launcher.
+
+## 4. Configure the local environment
+
+Create the local environment file:
+
 ```powershell
-Get-Service -Name "postgresql-x64-*"
-powershell -ExecutionPolicy Bypass -File .\scripts\view-database.ps1
+Copy-Item .env.example .env
 ```
-*(If bootstrapping from scratch on a clean machine, execute `database/bootstrap.sql` once via `psql -U postgres -f database/bootstrap.sql`.)*
 
-### Step 2: Start the Backend Service
+Set at least:
+
+- `DB_PASSWORD`: the same password configured in `database/bootstrap.sql`.
+- `JWT_SECRET`: a cryptographically random secret of at least 32 bytes.
+- `CORS_ALLOWED_ORIGINS`: add the trusted Angular origin when accessing the dashboard over a LAN.
+
+Keep `.env` local and never commit it. Optional legacy integration placeholders in `.env.example` are not required by the current OpenStreetMap mobile map.
+
+## 5. Start the complete local stack
+
+From the repository root:
+
+```powershell
+.\scripts\run-all.ps1
+```
+
+Or double-click `START_SMART_AID.bat`.
+
+The unified launcher checks or starts PostgreSQL, starts the Spring Boot API, waits for the API health endpoint, and launches the Angular dashboard. The launcher starts the fictional demo scenario for local presentation use.
+
+Default addresses:
+
+| Service | Address |
+|---|---|
+| Angular Emergency Command Center | http://localhost:4200 |
+| Backend health | http://localhost:8080/actuator/health |
+| Swagger / OpenAPI | http://localhost:8080/swagger-ui/index.html |
+| Backend API | http://localhost:8080 |
+
+Keep the launcher terminals/processes running while using the applications.
+
+## 6. Manual startup (alternative)
+
+Use separate PowerShell terminals from the repository root.
+
+### Backend
+
 ```powershell
 . .\scripts\use-backend-java.ps1
 $env:SMARTAID_DEMO_SEED = 'true'
 $env:SMARTAID_TOMCAT_NIO2 = 'true'
-cd d:\hamo\Projects\SmartAid\backend
+Set-Location .\backend
 .\mvnw.cmd spring-boot:run
 ```
-- **Actuator Health Check:** [http://127.0.0.1:8080/actuator/health](http://127.0.0.1:8080/actuator/health)
-- **Interactive Swagger / OpenAPI Docs:** [http://127.0.0.1:8080/swagger-ui/index.html](http://127.0.0.1:8080/swagger-ui/index.html)
 
-### Step 3: Start the Angular ECC Web Dashboard
+### Angular dashboard
+
 ```powershell
-cd d:\hamo\Projects\SmartAid\web-dashboard
-npx ng serve --host 0.0.0.0 --port 4200
+Set-Location .\web-dashboard
+npm ci
+npm start -- --host 0.0.0.0 --port 4200
 ```
-Open [http://127.0.0.1:4200/](http://127.0.0.1:4200/). When opened over LAN, `resolveApiBase()` defaults to `http://<hostname>:8080`.
 
-### Step 4: Run or Build the Flutter Mobile Application
+Open http://localhost:4200.
+
+### Flutter mobile application
+
 ```powershell
-cd d:\hamo\Projects\SmartAid\mobile
+Set-Location .\mobile
 flutter pub get
-# Physical phone on same Wi-Fi LAN (replace with your PC Wi-Fi IP):
-flutter run --dart-define=API_BASE_URL=http://YOUR_PC_LAN_IP:8080 --dart-define=GOOGLE_MAPS_API_KEY=SMARTAID_PLACEHOLDER_UNSET_GOOGLE_MAPS_KEY
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
 ```
-Or build APKs (preserving `SmartAid-V1.apk` untouched):
+
+Choose the API address for the target:
+
+| Target | API base URL |
+|---|---|
+| Android Emulator | `http://10.0.2.2:8080` |
+| Windows / local browser | `http://localhost:8080` |
+| Physical Android phone | `http://YOUR_PC_LAN_IP:8080` |
+
+For a physical phone, connect it and the development computer to the same trusted Wi-Fi network, use the computer's reachable IPv4 address, and allow the required local development traffic through Windows Firewall. Add the dashboard's LAN origin to `CORS_ALLOWED_ORIGINS` when opening Angular from another device. Do not expose the development API to the public internet.
+
+The mobile app also provides a server-configuration control for changing its API base URL at runtime.
+
+## 7. Maps and API keys
+
+The current mobile code uses `flutter_map` and OpenStreetMap's standard raster tile endpoint. A Google Maps API key is **not required** for this map implementation.
+
+Map tiles need internet access. Keep visible OpenStreetMap contributor attribution, respect caching headers, and do not bulk-download or prefetch tiles from the standard OSM tile server. See [OpenStreetMap integration and tile policy](openstreetmap-integration.md).
+
+The previous Google Maps integration guide is retained as historical reference only; do not use its old Google Maps key instructions for the current mobile code.
+
+## 8. Build the Android APK
+
+From the repository root:
+
 ```powershell
-.\scripts\build-android-debug.ps1
-.\scripts\build-android-release.ps1 -GoogleMapsApiKey SMARTAID_PLACEHOLDER_UNSET_GOOGLE_MAPS_KEY
+.\scripts\build-android-release.ps1 -ApiUrl http://YOUR_PC_LAN_IP:8080
 ```
-On any installed APK, the server icon on Login and **Settings → Server Configuration** allows switching `API_BASE_URL` at runtime without rebuilding.
 
----
+The helper builds the Flutter release-mode APK and copies it to `SmartAid-V2.apk` in the repository root. It accepts `-ApiUrl`; it does not accept the retired `-GoogleMapsApiKey` parameter.
 
-## 3. Automated Test & E2E Commands
+The currently recorded artifact is debug-signed for local demonstration. It is not approved for production distribution. A private release keystore and physical-device installation/launch verification are required before external distribution.
 
-### Backend Automated Test Suite (JUnit 5 + Spring Boot)
+## 9. Demo data
+
+The launcher opts into fictional local demonstration data. For the available local demo personas and a safe presentation sequence, see [Demo Runbook](demo-runbook.md).
+
+Never present demo incidents, responder availability, hospital capacity, or resource records as verified live emergency-service information.
+
+## 10. Quality checks
+
+Run checks from their project directories:
+
+**Backend**
+
 ```powershell
-. .\scripts\use-backend-java.ps1
-cd d:\hamo\Projects\SmartAid\backend
-.\mvnw.cmd test -B
+Set-Location .\backend
+.\mvnw.cmd test
 ```
-*Executes all 61 backend unit & WebMvc security/validation tests.*
 
-### Web Dashboard Typecheck, Unit Tests & Build (Angular 21 + Vitest)
-```powershell
-cd d:\hamo\Projects\SmartAid\web-dashboard
-npx tsc --noEmit
-npx ng test --watch=false
-npx ng build
-```
-*Executes TypeScript check, 22 Vitest specs across 5 files, and production build.*
+**Flutter**
 
-### Flutter Mobile Test Suite (Format, Analyze & Tests)
 ```powershell
-cd d:\hamo\Projects\SmartAid\mobile
-dart format --output=none --set-exit-if-changed lib test
+Set-Location .\mobile
 flutter analyze
 flutter test
 ```
-*Executes static analysis (0 issues) and 97 widget/unit tests.*
 
-### Live Full-Stack E2E Suites (Backend Must Be Running)
+**Angular**
+
 ```powershell
-# 28-step multi-device / all-9-role simulation:
-powershell -ExecutionPolicy Bypass -File .\scripts\test-multi-device-simulation.ps1
-
-# Master 164-test 4-tier opaque-box E2E harness:
-powershell -ExecutionPolicy Bypass -File .\scripts\test-e2e-all-tiers.ps1 -Tier All -BaseUrl http://127.0.0.1:8080
+Set-Location .\web-dashboard
+npm ci
+npm test -- --watch=false
+npm run build
 ```
 
----
+**Four-tier harness dry run (from repository root)**
 
-## 4. Demo Accounts (9 Roles)
+```powershell
+.\scripts\test-e2e-all-tiers.ps1 -DryRun
+```
 
-When running with local demo seed enabled (`SMARTAID_DEMO_SEED=true`), all 9 local demo accounts use password `SmartAidDemo2026!`:
+A dry run validates the harness path; it is not a live full-stack end-to-end execution.
 
-| Role | Email | Primary Workspace |
-| :--- | :--- | :--- |
-| **USER (Citizen)** | `demo.user@smartaid.local` | Pulsing SOS, Live Active Tracking, Map, Medical Profile |
-| **VOLUNTEER** | `demo.volunteer@smartaid.local` | Nearby Emergencies, Mission Lifecycle, Live GPS, Training |
-| **EMS** | `demo.ems@smartaid.local` | Operations Center, Multi-Responder Dispatch, Smart ER, Disaster |
-| **HOSPITAL** | `demo.hospital@smartaid.local` | Hospital Portal, Live Congestion, Transit Handovers |
-| **PHARMACIST** | `demo.pharmacist@smartaid.local` | Pharmacy Order Queue & Courier Delivery Tracking |
-| **LAB_STAFF** | `demo.lab@smartaid.local` | Diagnostic Lab Appointments & Result Publication |
-| **BLOOD_BANK_STAFF** | `demo.bloodbank@smartaid.local` | Blood Inventory & Emergency Blood Requests |
-| **DOCTOR** | `demo.doctor@smartaid.local` | Telemedicine Consultations & Patient Handovers |
-| **ADMIN** | `demo.admin@smartaid.local` | Web ECC, 9-Role RBAC Roster, Volunteer/Hospital Verification, Audit |
-
-> [!TIP]
-> **One-Tap Persona Switching:**  
-> Tap the quick-switch control in mobile or use the 9 role quick-fill chips on the Web ECC login screen to test each persona locally.
+For the dated primary-laptop test results and environment limitations, see [Final Laptop QA Report](implementation/FINAL_LAPTOP_QA_REPORT.md) and [Final Laptop Integration Report](implementation/FINAL_LAPTOP_INTEGRATION_REPORT.md).
