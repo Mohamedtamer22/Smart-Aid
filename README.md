@@ -336,7 +336,20 @@ A dry run validates the harness path; it is not equivalent to a live end-to-end 
 
 ## Verification snapshot
 
-### Current local verification — 2026-12-04
+### Primary laptop integration — 2026-12-05
+
+| Area | Result |
+|---|---:|
+| Angular unit tests | 25 / 25 passed |
+| Angular production build | Completed successfully; `web-dashboard/dist/web-dashboard` exists |
+| Flutter static analysis | No issues found |
+| Flutter tests | 97 / 97 passed |
+| Android APK | Fresh release-mode APK built from the primary project; v2 signature verified, debug-signed |
+| PostgreSQL-backed integration tests | Blocked before execution because the local PostgreSQL service was stopped and this account could not start it; tests remained guarded to `smartaid_test` |
+
+The primary-laptop delivery is documented in [the final integration report](docs/implementation/FINAL_LAPTOP_INTEGRATION_REPORT.md), [QA report](docs/implementation/FINAL_LAPTOP_QA_REPORT.md), and [APK report](docs/implementation/FINAL_APK_REPORT.md). The database limitation is an environment-permission blocker, not a claim of successful live-database verification. Do not run database integration tests against the live `smartaid` database.
+
+### Verified delivery-worktree snapshot — 2026-12-04
 
 | Area | Result |
 |---|---:|
@@ -382,6 +395,9 @@ All clients (Flutter Android/iOS/Desktop and Angular ECC Web Dashboard) enforce 
 | [API contract](docs/api-contract.md) | API structure and conventions |
 | [Security review](docs/SECURITY_REVIEW.md) | Security and privacy review notes |
 | [Execution log](docs/agent/EXECUTION_LOG.md) | Verified command outputs, hashes, and hardware blockers |
+| [Final laptop integration](docs/implementation/FINAL_LAPTOP_INTEGRATION_REPORT.md) | Primary-project merge, preservation, and delivery evidence |
+| [Final laptop QA](docs/implementation/FINAL_LAPTOP_QA_REPORT.md) | Current primary-project test results and database-service limitation |
+| [Final APK report](docs/implementation/FINAL_APK_REPORT.md) | Fresh `SmartAid-V2.apk` identity, integrity, and signing evidence |
 | [Master implementation report](SMARTAID_MASTER_IMPLEMENTATION_REPORT.md) | Current Angular/Flutter/backend integration delivery |
 | [Integration and QA report](SMARTAID_INTEGRATION_TEST_REPORT.md) | Current automated verification results and limits |
 | [Notification system report](SMARTAID_NOTIFICATION_SYSTEM_REPORT.md) | Durable outbox, authorization, routing, and client synchronization |
