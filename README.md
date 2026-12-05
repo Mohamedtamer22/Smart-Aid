@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/smartaid-animated-hero.svg" alt="Smart Aid — The Right Help. At The Right Time." width="100%" />
+  <img src="docs/assets/smartaid-animated-hero.gif" alt="Smart Aid — The Right Help. At The Right Time." width="100%" />
 </p>
 
 <h1 align="center">SMART AID</h1>
@@ -26,7 +26,7 @@
   <a href="#architecture">Architecture</a> •
   <a href="#get-started">Get Started</a> •
   <a href="#quality--verification">Quality</a> •
-  <a href="#documentation">Documentation</a>
+  <a href="#downloads-and-project-reports">Documentation</a>
 </p>
 
 ---
@@ -34,7 +34,7 @@
 > [!IMPORTANT]
 > **Research prototype and safety boundary**
 >
-> Smart Aid is a human-in-the-loop software prototype for emergency coordination and healthcare-support workflows. It is **not** an emergency dispatch authority, certified medical device, diagnostic system, or substitute for Egypt's official emergency services, national emergency numbers, licensed clinicians, or other authorized responders.
+> Smart Aid is a human-in-the-loop software prototype for emergency coordination and healthcare-support workflows. It is **not** an emergency dispatch authority, certified medical device, diagnostic system, or substitute for official emergency services, the applicable national emergency number, licensed clinicians, or other authorized responders.
 >
 > The prototype does not guarantee responder availability, ambulance dispatch, hospital capacity, transport, or treatment. Its triage and destination features provide decision support only. Demo accounts, incidents, and resource records are fictional or locally maintained unless explicitly verified by an authorized source. Never use this software as the sole basis for a real emergency or clinical decision.
 
@@ -135,7 +135,7 @@ The Command Center is an operational coordination interface for the prototype. I
 
 ### Healthcare and organization workflows
 
-The repository includes portal and workflow modules for:
+The repository includes portal and workflow modules of varying implementation maturity for:
 
 | Area | Workflow scope |
 |---|---|
@@ -379,7 +379,7 @@ Open **http://localhost:4200**. Keep PostgreSQL and the backend running for API-
 
 ## OpenStreetMap configuration
 
-The current mobile repository uses **flutter_map + OpenStreetMap**, not the Google Maps Flutter SDK. The map implementation currently references the standard OpenStreetMap raster tile endpoint and displays contributor attribution.
+The current mobile repository uses **flutter_map + OpenStreetMap**, not the Google Maps Flutter SDK. The map implementation references the standard OpenStreetMap raster tile endpoint, uses the `com.smartaid.mobile` package identifier for tile requests, configures the built-in HTTP-aware tile cache, and displays contributor attribution. The release checklist still requires device-level verification of tile policy behavior.
 
 - No Google Maps API key is required for the current OpenStreetMap map implementation.
 - Map tiles require an internet connection.
@@ -512,7 +512,7 @@ These are application authorization roles. They do not establish external profes
 | [Feature matrix](docs/implementation/FEATURE_MATRIX.md) | Feature scope and implementation status |
 | [Feature traceability matrix](docs/agent/FEATURE_TRACEABILITY_MATRIX.md) | Feature traceability |
 | [Implementation audit](docs/agent/IMPLEMENTATION_AUDIT.md) | Implementation audit notes |
-| [Known issues](docs/implementation/KNOWN_ISSUES.md) | Current known limitations and follow-up work |
+| [Known issues and remediation tracker](docs/implementation/KNOWN_ISSUES.md) | Open findings recorded in the latest audit snapshot; verify status against the current code before treating an item as unresolved |
 
 > [!WARNING]
 > The APK is a local demonstration build and is debug-signed. Before relying on the GitHub-hosted binary, reconcile its Git LFS object hash with the SHA-256 value in the [Final APK Report](docs/implementation/FINAL_APK_REPORT.md). Do not treat the artifact as production-ready or as a verified deployment package.
